@@ -449,7 +449,7 @@ namespace TempHire.Model.Migrations.TempHire
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<DateTime>("To")
+                    b.Property<DateTime?>("To")
                         .HasColumnType("datetime2");
 
                     b.HasKey("Id");

@@ -78,6 +78,10 @@ public class ResourceMgtController(TempHireDbContext dbContext, ValidationServic
     /// <param name="saveBundle">The Breeze save bundle.</param>
     /// <param name="cancellationToken">Cancelled when the client disconnects.</param>
     /// <response code="200">Saved: the saved entities, with their new row versions, and any key mappings.</response>
+    /// <response code="400">
+    /// Nothing saved: the bundle could not be read, such as a date that isn't a date or a number too
+    /// large for its column.
+    /// </response>
     /// <response code="403">
     /// Nothing saved, also when the change set breaks a validation rule or includes a read-only type
     /// (Breeze's entity-errors problem, with each entity's errors), or touches another company's data.

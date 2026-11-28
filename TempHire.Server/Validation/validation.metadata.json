@@ -3,10 +3,14 @@
   "$comment": [
     "TempHire's validation rules, for the client and the server: ValidationController serves them to the client, which installs them into Breeze, and the server checks them on every save (TempHirePersistenceManager).",
     "The global breeze validator brings the entities' data annotations ([Required], [MaxLength], ...) into the framework.  On the client it runs Breeze's validators, which Breeze builds from those annotations; on the server it runs the annotations themselves (AddDataAnnotations(\"breeze\") in Program.cs).  The other rules are the ones annotations cannot express.",
+    "Breeze's validators also check each property's data type, so there are no rules here that a date is a date or an amount a number: on the client Breeze's date and number validators catch them, and on the server a value that isn't one fails to deserialize before any rule runs.",
     "Property names are the client's (camelCase), because the expressions run in the browser too; the server matches them to its properties case-insensitively.  There are no display names: on the server a message names the property as the payload does, and the client takes its display names from Breeze.",
     "Address.stateId: the foreign key is a non-nullable Guid, so an address without a state has the empty Guid, which [Required] accepts.",
     "Addresses are U.S. addresses: a state, and a U.S. ZIP code.  Phone numbers are U.S. numbers in one field, area code included, in any of the common ways to write one: 10 digits; with dashes, dots or spaces between area code, prefix and line number, the same separator throughout; or the area code in parentheses, (206) 555-1234 or (206)555-1234.  Any of these may start with the country code, 1 or +1.  The clients rewrite a valid number as (206) 555-1234 when the user leaves the field.  The pattern has no backreferences: it runs in JavaScript and .NET, which treat a reference to a group that didn't match differently.",
-    "A date of birth is a plausible one: not in the future, and not further back than the longest documented human life, 122 years and 164 days, so no more than 123 years ago."
+    "The phone number is also a possible North American Numbering Plan number.  The area code starts with 2-9 and isn't one the plan never assigns as an area code: N11 (211-911, service codes like 411 and 911), N9X (second digit 9, reserved for expanding the plan), 37X and 96X (reserved blocks) or 950.  The exchange, the next three digits, starts with 2-9 and isn't N11, 950 (carrier access) or 958/959 (plant test).  555 is a valid exchange, fictional numbers 555-0100 to 555-0199 included.  The last four digits can be anything.  Codes that are merely unassigned today are allowed: the plan may assign them.  The lookahead after the country code checks the digits wherever the separators are, and the alternatives after it check the format.",
+    "A date of birth is a plausible one: not in the future, and not further back than the longest documented human life, 122 years and 164 days, so no more than 123 years ago.",
+    "Work experience: From is required (a non-nullable column, so Breeze requires it), To is optional (empty while it is the current job) and after From.  Neither is in the future.  A job doesn't start before the date of birth; without one, From goes back no more than 123 years, as a date of birth does.  The date-of-birth rule is checked from both sides: on the work experience (WORK_EXPERIENCE_STARTS_AFTER_BIRTH, shown on its From) and on the resource (BORN_BEFORE_WORK_EXPERIENCE, shown on its date of birth).  The server validates a resource whenever any of its children are saved, but a child only when it is in the save, so the resource's rule is what catches a date of birth changed on its own.",
+    "A rate's amount has at most two decimal places, like its decimal(18,2) column; the server would otherwise round it without a word.  The comparison allows for floating-point error: the expression sees a double on both sides."
   ],
   "global": {
     "validators": [
@@ -55,17 +59,23 @@
         "propertyNames": [
           "dateOfBirth"
         ]
+      },
+      {
+        "name": "expression",
+        "id": "BORN_BEFORE_WORK_EXPERIENCE",
+        "propertyNames": [
+          "dateOfBirth"
+        ],
+        "context": {
+          "expression": "!store('WorkExperienceItem').some(w => w.staffingResourceId === model.id && w.from && w.from < model.dateOfBirth)",
+          "messageTemplate": "The date of birth can't be after the start of any work experience"
+        },
+        "condition": "model.dateOfBirth"
       }
     ],
     "properties": {
       "dateOfBirth": {
         "validators": [
-          {
-            "name": "date",
-            "context": {
-              "messageTemplate": "'%displayName%' must be a valid date"
-            }
-          },
           {
             "name": "range",
             "id": "PLAUSIBLE_DATE_OF_BIRTH",
@@ -73,16 +83,6 @@
               "minValue": "today-123y",
               "maxValue": "today",
               "messageTemplate": "'%displayName%' can't be in the future or more than 123 years ago"
-            }
-          }
-        ]
-      },
-      "hireDate": {
-        "validators": [
-          {
-            "name": "date",
-            "context": {
-              "messageTemplate": "'%displayName%' must be a valid date"
             }
           }
         ]
@@ -123,7 +123,7 @@
             "name": "pattern",
             "id": "PHONE_NUMBER_FORMAT",
             "context": {
-              "expression": "^(?:\\+?1[-. ]?)?(?:\\d{10}|\\d{3}-\\d{3}-\\d{4}|\\d{3}\\.\\d{3}\\.\\d{4}|\\d{3} \\d{3} \\d{4}|\\(\\d{3}\\) ?\\d{3}-\\d{4})$",
+              "expression": "^(?:\\+?1[-. ]?)?(?=\\(?(?![2-9]11|[2-9]9\\d|37\\d|96\\d|950)[2-9]\\d\\d\\)?[-. ]?(?![2-9]11|95[089])[2-9]\\d\\d)(?:\\d{10}|\\d{3}-\\d{3}-\\d{4}|\\d{3}\\.\\d{3}\\.\\d{4}|\\d{3} \\d{3} \\d{4}|\\(\\d{3}\\) ?\\d{3}-\\d{4})$",
               "messageTemplate": "'%displayName%' must be a U.S. phone number, like (206) 555-1234"
             }
           }
@@ -148,19 +148,57 @@
               "minValue": 0,
               "messageTemplate": "%displayName% must not be negative"
             }
+          },
+          {
+            "name": "expression",
+            "id": "RATE_TWO_DECIMALS",
+            "context": {
+              "expression": "typeof value !== 'number' || Math.abs(value * 100 - Math.round(value * 100)) < 0.000001",
+              "messageTemplate": "%displayName% can't have more than two decimal places"
+            }
           }
         ]
       }
     }
   },
   "WorkExperienceItem": {
+    "validators": [
+      {
+        "name": "expression",
+        "id": "WORK_EXPERIENCE_ENDS_AFTER_START",
+        "propertyNames": [
+          "from",
+          "to"
+        ],
+        "context": {
+          "expression": "model.to > model.from",
+          "messageTemplate": "Work experience must end after it starts"
+        },
+        "condition": "model.from && model.to"
+      },
+      {
+        "name": "expression",
+        "id": "WORK_EXPERIENCE_STARTS_AFTER_BIRTH",
+        "propertyNames": [
+          "from"
+        ],
+        "context": {
+          "expression": "!store('StaffingResource').some(r => r.id === model.staffingResourceId && r.dateOfBirth && model.from < r.dateOfBirth)",
+          "messageTemplate": "Work experience can't start before the date of birth"
+        },
+        "condition": "model.from"
+      }
+    ],
     "properties": {
       "from": {
         "validators": [
           {
-            "name": "date",
+            "name": "range",
+            "id": "PLAUSIBLE_WORK_START",
             "context": {
-              "messageTemplate": "'%displayName%' must be a valid date"
+              "minValue": "today-123y",
+              "maxValue": "today",
+              "messageTemplate": "'%displayName%' can't be in the future or more than 123 years ago"
             }
           }
         ]
@@ -168,9 +206,11 @@
       "to": {
         "validators": [
           {
-            "name": "date",
+            "name": "range",
+            "id": "WORK_END_NOT_IN_FUTURE",
             "context": {
-              "messageTemplate": "'%displayName%' must be a valid date"
+              "maxValue": "today",
+              "messageTemplate": "'%displayName%' can't be in the future"
             }
           }
         ]

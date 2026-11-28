@@ -64,10 +64,16 @@ builder.Services.AddControllersWithViews()
     // Turns server-side exceptions - including the EntityErrorsException our persistence manager
     // throws for validation failures - into the error shape the Breeze client understands.  A save
     // the user may not make answers 403: one by a user who is not an editor, or one that touches
-    // another tenant's row (TenantAccessException).  Both are UnauthorizedAccessExceptions.
+    // another tenant's row (TenantAccessException).  Both are UnauthorizedAccessExceptions.  A save
+    // bundle that can't be read (a date that isn't a date) answers 400: UnreadableSaveBundleException.
     .AddMvcOptions(o => o.Filters.Add(new GlobalExceptionFilter
     {
-        StatusCodeForException = e => e.GetBaseException() is UnauthorizedAccessException ? HttpStatusCode.Forbidden : null
+        StatusCodeForException = e => e switch
+        {
+            UnreadableSaveBundleException => HttpStatusCode.BadRequest,
+            _ when e.GetBaseException() is UnauthorizedAccessException => HttpStatusCode.Forbidden,
+            _ => null,
+        }
     }))
     // What a client-composed query may cost, for every Breeze query: at most 1000 rows, and expands
     // two levels deep.  Controllers and actions that need less say so themselves; see BreezeQueryLimits.
