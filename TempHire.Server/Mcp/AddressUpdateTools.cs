@@ -14,12 +14,14 @@ using TempHire.Server.Auth;
 using TempHire.Server.Controllers;
 using TempHire.Server.Persistence;
 using EntityState = Breeze.Persistence.EntityState;
+using static TempHire.Server.Mcp.EditingTools;
 
 namespace TempHire.Server.Mcp;
 
 /// <summary>
-/// The MCP server's only tools that change data: they let an editor change one existing address of
-/// a staffing resource, through Quinn or another MCP client.
+/// One of the MCP server's two sets of tools that change data (the other is
+/// <see cref="PhoneNumberUpdateTools"/>, which works the same way): they let an editor change one
+/// existing address of a staffing resource, through Quinn or another MCP client.
 ///
 /// <para>Three tools, called in turn:</para>
 /// <list type="number">
@@ -70,14 +72,6 @@ public class AddressUpdateTools(
         "choose_address_to_update", "complete_address", "update_staffing_resource_address"
     };
 
-    private const string NotAnEditor =
-        "Access denied: only editors can change addresses, and this user can only read the staffing data. " +
-        "Tell the user they can't make changes. Nothing was changed.";
-
-    private const string CannotAsk =
-        "This MCP client can't ask the user to choose or confirm, so addresses can't be changed from it. " +
-        "Nothing was changed.";
-
     private readonly TempHireDbContext _db = db;
     private readonly PhotonAddressSuggester _suggester = suggester;
     private readonly ValidationService _validation = validation;
@@ -98,7 +92,7 @@ public class AddressUpdateTools(
         [Description("The staffing resource's id, from search_staffing_resources or get_staffing_resource")] Guid staffingResourceId,
         [Description("The address type the user named, e.g. 'home' or 'work'; leave out if they named none")] string addressType = null,
         CancellationToken cancellationToken = default) =>
-        Run(server, context, input => ChooseAddressAsync(context.User, input, staffingResourceId, addressType, cancellationToken));
+        Run(server, context, _protection, input => ChooseAddressAsync(context.User, input, staffingResourceId, addressType, cancellationToken));
 
     [McpServerTool(Name = "complete_address", Title = "Complete an address", ReadOnly = true, OpenWorld = true)]
     [Description("Step 2 of changing an address (editors only): completes the new address the user gave with " +
@@ -110,7 +104,7 @@ public class AddressUpdateTools(
         RequestContext<CallToolRequestParams> context,
         [Description("The new address as the user gave it, house number first")] string address,
         CancellationToken cancellationToken = default) =>
-        Run(server, context, input => CompleteAddressAsync(context.User, input, address, cancellationToken));
+        Run(server, context, _protection, input => CompleteAddressAsync(context.User, input, address, cancellationToken));
 
     [McpServerTool(Name = "update_staffing_resource_address", Title = "Update a staffing resource's address",
         ReadOnly = false, Destructive = true, Idempotent = true)]
@@ -129,17 +123,10 @@ public class AddressUpdateTools(
         [Description("ZIP code, from complete_address")] string zipcode,
         [Description("Second line (apartment, suite), only if the user gave one")] string address2 = null,
         CancellationToken cancellationToken = default) =>
-        Run(server, context, input => UpdateAddressAsync(
+        Run(server, context, _protection, input => UpdateAddressAsync(
             context.User, input,
             new AddressChange(staffingResourceId, addressId, address1, address2, city, state, zipcode),
             cancellationToken));
-
-    /// <summary>Refuses a client that can't ask the user; otherwise runs the tool.</summary>
-    private Task<object> Run(McpServer server, RequestContext<CallToolRequestParams> context, Func<IUserInput, Task<object>> tool)
-    {
-        var input = new McpUserInput(server, context, _protection);
-        return input.Supported ? tool(input) : Task.FromResult<object>(new { updated = false, message = CannotAsk });
-    }
 
     // ------------------------------------------------------------------------------------------
     // Step 1: which address
@@ -154,7 +141,7 @@ public class AddressUpdateTools(
             return new { chosen = false, message = NotAnEditor };
         }
 
-        if (await ResourceAsync(staffingResourceId, cancellationToken) is not { } resource)
+        if (await ResourceAsync(_db, staffingResourceId, cancellationToken) is not { } resource)
         {
             return new { chosen = false, message = "No staffing resource with that id was found. Nothing was changed." };
         }
@@ -316,7 +303,7 @@ public class AddressUpdateTools(
             return new { updated = false, message = NotAnEditor };
         }
 
-        if (await ResourceAsync(change.StaffingResourceId, cancellationToken) is not { } resource)
+        if (await ResourceAsync(_db, change.StaffingResourceId, cancellationToken) is not { } resource)
         {
             return new { updated = false, message = "No staffing resource with that id was found. Nothing was changed." };
         }
@@ -492,31 +479,9 @@ public class AddressUpdateTools(
         TenantId = a.TenantId
     };
 
-    private static string Clean(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
     // ------------------------------------------------------------------------------------------
     // Reading
     // ------------------------------------------------------------------------------------------
-
-    private sealed record ResourceRow(Guid Id, string Name);
-
-    /// <summary>
-    /// The staffing resource, if it is the user's tenant's.  The query filter already limits the
-    /// query to that tenant; the explicit tenant check repeats it here, where the change is made.
-    /// </summary>
-    private async Task<ResourceRow> ResourceAsync(Guid id, CancellationToken cancellationToken)
-    {
-        var tenantId = _db.CurrentTenantId;
-        var row = await _db.StaffingResources.AsNoTracking()
-            .Where(r => r.Id == id && r.TenantId == tenantId)
-            .Select(r => new { r.Id, r.FirstName, r.MiddleName, r.LastName })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        return row is null || tenantId is null
-            ? null
-            : new ResourceRow(row.Id, string.Join(" ", new[] { row.FirstName, row.MiddleName, row.LastName }
-                .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim())));
-    }
 
     private sealed record AddressRow(
         Guid Id, string TypeName, string TypeDisplayName, bool Primary, int RowVersion,
@@ -543,46 +508,4 @@ public class AddressUpdateTools(
     private static string AddressText(string address1, string address2, string city, string state, string zipcode) =>
         string.Join(", ", new[] { address1, address2, city, string.Join(" ", new[] { state, zipcode }.Where(p => !string.IsNullOrEmpty(p))) }
             .Where(p => !string.IsNullOrWhiteSpace(p)));
-
-    // ------------------------------------------------------------------------------------------
-    // Questions
-    // ------------------------------------------------------------------------------------------
-
-    /// <summary>The form field a choice is made in.</summary>
-    internal const string ChoiceField = "choice";
-
-    /// <summary>Pick one of <paramref name="options"/> (value, label): a single required choice.</summary>
-    internal static ElicitRequestParams Choice(string message, IEnumerable<(string Value, string Label)> options) => new()
-    {
-        Message = message,
-        RequestedSchema = new ElicitRequestParams.RequestSchema
-        {
-            Properties = new Dictionary<string, ElicitRequestParams.PrimitiveSchemaDefinition>
-            {
-                [ChoiceField] = new ElicitRequestParams.TitledSingleSelectEnumSchema
-                {
-                    Title = "Choose one",
-                    OneOf = [.. options.Select(o => new ElicitRequestParams.EnumSchemaOption { Const = o.Value, Title = o.Label })]
-                }
-            },
-            Required = [ChoiceField]
-        }
-    };
-
-    /// <summary>Confirm or cancel: a form without fields.</summary>
-    internal static ElicitRequestParams Confirmation(string message) => new()
-    {
-        Message = message,
-        RequestedSchema = new ElicitRequestParams.RequestSchema
-        {
-            Properties = new Dictionary<string, ElicitRequestParams.PrimitiveSchemaDefinition>()
-        }
-    };
-
-    /// <summary>The value the user chose, if they accepted.</summary>
-    private static string Chosen(ElicitResult answer) =>
-        answer.IsAccepted && answer.Content?.TryGetValue(ChoiceField, out var value) == true
-            && value.ValueKind == System.Text.Json.JsonValueKind.String
-            ? value.GetString()
-            : null;
 }

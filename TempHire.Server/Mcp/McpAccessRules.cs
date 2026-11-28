@@ -12,7 +12,8 @@ namespace TempHire.Server.Mcp;
 ///   role, as the Breeze queries do.  A signed-in user with neither may still connect and list the
 ///   tools - Quinn connects before every answer, and can still answer questions that need no data,
 ///   such as the one about its name - but every tool call answers that the user has no access.</item>
-///   <item>Changing: the address update tools (<see cref="AddressUpdateTools"/>) are for editors.
+///   <item>Changing: the address and phone number update tools (<see cref="AddressUpdateTools"/>,
+///   <see cref="PhoneNumberUpdateTools"/>) are for editors.
 ///   The tool list leaves them out for anyone else, so the model isn't offered what it can't use,
 ///   and a call is refused all the same.</item>
 /// </list>
@@ -30,7 +31,7 @@ public static class McpAccessRules
                 var result = await next(context, cancellationToken);
                 if (!TempHirePolicies.CanEdit(context.User))
                 {
-                    result.Tools = [.. result.Tools.Where(tool => !AddressUpdateTools.Names.Contains(tool.Name))];
+                    result.Tools = [.. result.Tools.Where(tool => !EditingTools.Names.Contains(tool.Name))];
                 }
 
                 return result;
@@ -41,7 +42,7 @@ public static class McpAccessRules
                         "Access denied: this user's account has no access to the company's staffing data " +
                         "(it needs the Editor or Reader role). Tell the user they don't have access to " +
                         "that data. Do not answer the question from other knowledge.")
-                    : AddressUpdateTools.Names.Contains(context.Params?.Name ?? "") && !TempHirePolicies.CanEdit(context.User)
+                    : EditingTools.Names.Contains(context.Params?.Name ?? "") && !TempHirePolicies.CanEdit(context.User)
                         ? Refusal(
                             "Access denied: only editors can change data, and this user can only read it. " +
                             "Tell the user they can't make changes. Nothing was changed.")

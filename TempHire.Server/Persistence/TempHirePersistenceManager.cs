@@ -5,6 +5,7 @@ using ValidationService = IdeaBlade.Validation.ValidationService;
 using Newtonsoft.Json.Linq;
 using TempHire.Model;
 using TempHire.Server.Auth;
+using TempHire.Server.PhoneNumbers;
 
 // Both Breeze and EF Core define an `EntityState`, and they are not the same enum: this file works
 // with Breeze's, which describes what the *client* sent in the save bundle.
@@ -37,6 +38,11 @@ namespace TempHire.Server.Persistence;
 ///     <c>ConcurrencyStrategy.AutoIncrement</c> used to do for us.
 ///   </item>
 /// </list>
+/// <para>
+/// And one thing the original didn't: every phone number saved is written the preferred way,
+/// <c>(206) 555-1234</c> (<see cref="FormatPhoneNumbers"/>), as the clients write it when the user
+/// leaves the field.  So a save that skipped the clients' formatting stores it all the same.
+/// </para>
 /// <para>
 /// Saves are asynchronous (<c>SaveChangesAsync</c>): validation rules may be, and the rules
 /// read the database.  Breeze's asynchronous save calls the synchronous hooks as well as the
@@ -205,8 +211,41 @@ public class TempHirePersistenceManager(
         EnsureMaySave();
         StampAuditColumns(saveMap);
         await ValidateSaveAsync(saveMap, cancellationToken);
+        FormatPhoneNumbers(saveMap);
 
         return await base.BeforeSaveEntitiesAsync(saveMap, cancellationToken);
+    }
+
+    /// <summary>
+    /// Writes every phone number the save adds or changes as <c>(206) 555-1234</c>
+    /// (<see cref="PhoneNumberFormatter"/>), whatever format the client sent: the clients format a
+    /// number when the user leaves the field, but a save may come from elsewhere.
+    ///
+    /// <para>
+    /// After the validation, so it only rewrites numbers the <c>PHONE_NUMBER_FORMAT</c> rule
+    /// accepted (the save fails otherwise): <c>206-555.1234</c> has ten digits but is refused, not
+    /// quietly turned into a valid number.  The preferred format passes the same rule, so there is
+    /// nothing to check again.  The save result carries the number as saved, so the Breeze client
+    /// shows it that way.
+    /// </para>
+    /// <para>
+    /// A modified phone number is formatted whatever the client changed: Breeze has EF Core write
+    /// all of a modified entity's columns, so a number stored before the formatting is written the
+    /// preferred way the next time its phone number is saved, for any change.
+    /// </para>
+    /// </summary>
+    private static void FormatPhoneNumbers(Dictionary<Type, List<EntityInfo>> saveMap)
+    {
+        if (!saveMap.TryGetValue(typeof(PhoneNumber), out var phoneNumbers))
+        {
+            return;
+        }
+
+        foreach (var entityInfo in phoneNumbers.Where(e => e.EntityState is EntityState.Added or EntityState.Modified))
+        {
+            var phoneNumber = (PhoneNumber)entityInfo.Entity;
+            phoneNumber.Number = PhoneNumberFormatter.Format(phoneNumber.Number) ?? phoneNumber.Number;
+        }
     }
 
     /// <summary>Port of <c>SaveInterceptor.ExecuteSave</c>.</summary>
@@ -287,8 +326,8 @@ public class TempHirePersistenceManager(
     /// The errors a save of <paramref name="entity"/> in <paramref name="state"/> would fail with,
     /// without saving it: the same check <see cref="ValidateSaveAsync"/> makes on every save, against
     /// the database as it would be after it.  For code that changes data outside a Breeze save
-    /// bundle and must check it before it asks the user to confirm, such as Quinn's address update
-    /// (<c>Mcp/AddressUpdateTools</c>).  The save that follows still checks it again.
+    /// bundle and must check it before it asks the user to confirm, such as Quinn's address and phone
+    /// number updates (<c>Mcp/AddressUpdateTools</c>, <c>Mcp/PhoneNumberUpdateTools</c>).  The save that follows still checks it again.
     /// </summary>
     public Task<IReadOnlyList<EntityError>> ValidateAsync(object entity, EntityState state, CancellationToken cancellationToken)
     {

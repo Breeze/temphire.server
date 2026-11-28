@@ -29,7 +29,7 @@ out: who uses it, and what it depends on outside itself.
 C4Context
   title TempHire - system context
 
-  Person(editor, "Editor", "Works for a staffing company, a tenant, and sees only its data. Adds, changes and deletes staffing resources; asks Quinn; can have Quinn change an address")
+  Person(editor, "Editor", "Works for a staffing company, a tenant, and sees only its data. Adds, changes and deletes staffing resources; asks Quinn; can have Quinn change an address or phone number")
   Person(reader, "Reader", "Works for a staffing company, a tenant, and sees only its data. Looks up staffing resources and asks Quinn; changes nothing")
   System_Ext(mcpClient, "External MCP client", "e.g. Claude Code, used by an Editor or Reader, who signs in to TempHire")
 
@@ -148,7 +148,7 @@ C4Component
     Component(quinn, "Quinn", "AgentController, QuinnAgent, MCP server at /mcp", "The AI assistant and its tools")
     Component(validation, "Validation", "IdeaBlade.Validation, ValidationController", "Rules from validation.metadata.json and data annotations; served to the clients")
     Component(dbctx, "Tenant-filtered data access", "TempHireDbContext, HttpCurrentTenant", "Global query filter on TenantId; stamps new rows; refuses writes to another tenant's rows")
-    Component(save, "Save interceptor", "TempHirePersistenceManager, SaveValidationStore", "Editors only, entity types, audit columns, row version; validates the database as it will be after the save")
+    Component(save, "Save interceptor", "TempHirePersistenceManager, SaveValidationStore, PhoneNumberFormatter", "Editors only, entity types, audit columns, row version; validates the database as it will be after the save; writes phone numbers as (206) 555-1234")
   }
 
   Boundary(services, "External service") {
@@ -169,7 +169,7 @@ C4Component
   Rel(breeze, dbctx, "Queries")
   Rel(breeze, save, "SaveChanges")
   Rel(quinn, dbctx, "Tool queries")
-  Rel(quinn, save, "Address change")
+  Rel(quinn, save, "Address and phone number changes")
   Rel(save, validation, "Checks the rules")
   Rel(save, dbctx, "Writes")
   Rel(dbctx, business, "SQL", "EF Core")
@@ -199,14 +199,15 @@ Following one request through it:
    only the staffing entities (lookups are read-only), audit columns, an optimistic concurrency
    check on `RowVersion`, and the validation rules, checked by IdeaBlade Validation against the
    database as it will be after the save (`SaveValidationStore`).  `TempHireDbContext` then stamps
-   new rows with the tenant and refuses changes to another tenant's rows (403).  See
-   [Validation](../README.md#validation).
+   new rows with the tenant and refuses changes to another tenant's rows (403).  Once the rules
+   pass, it writes every phone number it saves as `(206) 555-1234` (`PhoneNumberFormatter`), as
+   the clients do when the user leaves the field.  See [Validation](../README.md#validation).
 5. **Validation rules are written once**, in `validation.metadata.json` and the entities' data
    annotations.  `ValidationController` serves them to the clients, which check them as the user
    edits; the server checks them again on every save.
 6. **Quinn** uses the same data access and the same save interceptor: its tools see only the
-   user's tenant, and its one change, an address, is saved as a Breeze save bundle through the
-   interceptor.
+   user's tenant, and its changes, an address or a phone number, are saved as Breeze save
+   bundles through the interceptor.
 
 ### Who may call what
 
@@ -218,7 +219,7 @@ The policies in `TempHirePolicies`, enforced by the server for every endpoint
 | Anyone | Sign-in page, `connect/authorize`, `connect/token`, `connect/logout`, `connect/register` (rate-limited), `.well-known` metadata, the client app's files |
 | Any signed-in user | `api/account/me`, `api/model`, `api/lookups`, `api/validation`, Quinn's `api/agent/*` and `api/usage`, connecting to `/mcp` |
 | Editor or Reader (`ReadStaffingData`) | `api/resourcemgt` queries; Quinn's read tools |
-| Editor (`EditStaffingData`) | `api/resourcemgt/SaveChanges`, `api/address/suggest`, Quinn's address update tools |
+| Editor (`EditStaffingData`) | `api/resourcemgt/SaveChanges`, `api/address/suggest`, Quinn's address and phone number update tools |
 
 The save interceptor and the MCP server's filters (`McpAccessRules`) check the same
 `TempHirePolicies.CanEdit` and `CanRead` again where the work happens.  The clients hide what a

@@ -11,10 +11,12 @@ public class PhoneNumber : AuditEntityBase, IHasRoot
     public Guid Id { get; set; }
 
     /// <summary>
-    /// The whole U.S. number, area code included, stored as the user typed it once it passes the
-    /// format rule (<c>PHONE_NUMBER_FORMAT</c> in the validation metadata); the clients rewrite a
-    /// valid one as <c>(206) 555-1234</c> when the user leaves the field.  The original kept the
-    /// area code in a field of its own.
+    /// The whole U.S. number, area code included, in any of the formats the format rule accepts
+    /// (<c>PHONE_NUMBER_FORMAT</c> in the validation metadata), and stored as <c>(206) 555-1234</c>:
+    /// the clients rewrite a valid one that way when the user leaves the field, and the server's
+    /// save interceptor writes every phone number it saves that way too
+    /// (<c>TempHire.Server/PhoneNumbers/PhoneNumberFormatter</c>).  The original kept the area code
+    /// in a field of its own.
     /// </summary>
     [Required]
     [StringLength(20)]
