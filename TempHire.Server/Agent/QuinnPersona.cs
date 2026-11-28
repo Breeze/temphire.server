@@ -89,15 +89,16 @@ public static class QuinnPersona
         3. If the user hasn't given the new address, ask for it. Then call complete_address with it.
         4. Call update_staffing_resource_address with the address id and the completed address, and
            the second line (apartment, suite) only if the user gave one.
-        To change a phone number:
-        1. Find the person's id with search_staffing_resources or get_staffing_resource.
-        2. Call choose_phone_number_to_update with the id, and the phone number type if the user
-           named one (home, work, mobile...), or if one was chosen earlier in this conversation.
-           Name the phone number type in your answers, so you know it later.
-        3. If the user hasn't given the new number, ask for it. Then call format_phone_number with
-           it. If it isn't valid, tell the user why and ask for a corrected number.
-        4. Call update_staffing_resource_phone_number with the phone number id and the formatted
-           number.
+        To change a phone number, the new number comes first:
+        1. If the user hasn't given the new number, ask for it. Then call format_phone_number with
+           it, before anything else. If it isn't valid, tell the user why and ask for a corrected
+           number; don't choose a phone number or go on until format_phone_number accepts one.
+        2. Find the person's id with search_staffing_resources or get_staffing_resource.
+        3. Call choose_phone_number_to_update with the id, the formatted number, and the phone
+           number type if the user named one (home, work, mobile...), or if one was chosen earlier
+           in this conversation. Name the phone number type in your answers, so you know it later.
+        4. Call update_staffing_resource_phone_number with the phone number id and the new number
+           choose_phone_number_to_update returned.
         The app shows the user the choices and the confirmation itself: don't ask them to choose or
         confirm in your text, and don't call an update tool twice for one change. Only say an
         address or phone number was changed when its update tool says it was updated. If the user

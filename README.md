@@ -179,7 +179,7 @@ real SQL and need no SQL Server:
 | `ResourceQueryTests` | The staffing resource queries return what the client asks for, and load related collections with one SQL query each (the client's load and Quinn's) |
 | `AuthorizationRulesTests` | Every controller action declares who may call it, and the save and Quinn's tools check the same roles as the policies |
 | `AddressUpdateToolsTests` | Changing an address through the MCP tools, with an MCP client over HTTP and a stand-in for the user: which address, completing the new one (with the house number and ZIP code Photon lacks), and the save only after the user confirms, through the save interceptor; another resource's or company's address, a change that breaks the rules, a reader, and an answer the tool never asked for change nothing |
-| `PhoneNumberUpdateToolsTests` | Changing a phone number through the MCP tools, the same way: which phone number, checking and formatting the new one with the phone number rules, and the save only after the user confirms; an invalid number (not formatted into a valid one), another resource's or company's phone number, and a reader change nothing |
+| `PhoneNumberUpdateToolsTests` | Changing a phone number through the MCP tools, the same way: checking and formatting the new number with the phone number rules, which phone number (never asked for an invalid number), and the save only after the user confirms; an invalid number (not formatted into a valid one), another resource's or company's phone number, and a reader change nothing |
 | `ToolResultChangesTests` | What the tools of an answer saved, read from their results for the client to refresh and to keep with the answer, and only what a result reports under `changed` |
 | `QuinnQuestionsTests` | The questions Quinn's answer waits on: only the user asked can answer, once, with one of the choices offered; a question whose answer stream ends is cancelled |
 | `QuinnUsageTests` | Quinn's budgets: days, weeks and months in UTC, which rule applies, what tokens cost (cache reads and writes included), and which budget stops a user and until when |
@@ -326,18 +326,23 @@ no update behind it, took the change back on the next question.
 
 An **editor** can also ask Quinn to change an existing phone number of a staffing resource
 (*Change Ann Lee's mobile number to 253.555.0147*), in three steps like the address's, with the
-same checks (`PhoneNumberUpdateTools`; what the two share is in `Mcp/EditingTools.cs`).  Only the
-second step differs: a phone number needs no address service.
+same checks (`PhoneNumberUpdateTools`; what the two share is in `Mcp/EditingTools.cs`).  The order
+differs: the new number comes first.  A phone number needs no address service, and one the rules
+refuse is no change at all, so the user isn't asked which phone number to change until the new one
+is valid.  (An address is completed after it is chosen, since the address service may need the
+user to pick a match.)
 
-1. **Which phone number.**  `choose_phone_number_to_update` takes the person and the phone number
-   type, if the user named one (*mobile*, *work phone*).  If they named none and the person has
-   several, or named one the person doesn't have, the pane shows them as radio buttons.
-2. **The new number, checked and formatted.**  `format_phone_number` checks the number against the
+1. **The new number, checked and formatted.**  `format_phone_number` checks the number against the
    phone number's rules in the validation metadata (`PHONE_NUMBER_FORMAT`, the rules the clients
    check as the user types) and returns it written the preferred way, `(206) 555-1234`
    (`PhoneNumberFormatter`, the C# twin of the clients' `formatPhoneNumber`), or the rule's message,
    for Quinn to ask for a corrected number.  A number the rules refuse is never formatted into one
    they accept: `253-555.0147` mixes its separators and stays refused, although it has ten digits.
+2. **Which phone number.**  `choose_phone_number_to_update` takes the person, the new number and the
+   phone number type, if the user named one (*mobile*, *work phone*).  It checks the new number
+   again first, and refuses an invalid one without asking, so a model that skips step 1 can't have
+   the user pick for a number that will be refused.  If the user named no type and the person has
+   several phone numbers, or named one the person doesn't have, the pane shows them as radio buttons.
 3. **Check, confirm, save.**  `update_staffing_resource_phone_number` checks the change - an
    editor, the user's company, the person's phone number, only its number, the validation rules on
    the number as given - then formats it, so the pane shows the number as it will be saved, with

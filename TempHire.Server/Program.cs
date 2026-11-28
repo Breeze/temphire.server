@@ -319,7 +319,7 @@ builder.Services
             "addresses, phone numbers, rates (US dollars), skills and work history.  Read-only, except " +
             "that an editor can change an existing address or phone number of a staffing resource, each in " +
             "three steps: choose_address_to_update, complete_address, update_staffing_resource_address; " +
-            "choose_phone_number_to_update, format_phone_number, update_staffing_resource_phone_number.  The " +
+            "format_phone_number, choose_phone_number_to_update, update_staffing_resource_phone_number.  The " +
             "user picks and confirms in the client (elicitation); nothing changes without their confirmation.";
     })
     .WithHttpTransport(options => options.Stateless = true)

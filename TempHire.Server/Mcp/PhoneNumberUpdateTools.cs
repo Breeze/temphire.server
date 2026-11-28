@@ -20,16 +20,18 @@ namespace TempHire.Server.Mcp;
 /// <summary>
 /// Lets an editor change one existing phone number of a staffing resource, through Quinn or another
 /// MCP client.  It works as the address update does (<see cref="AddressUpdateTools"/>), with the
-/// same checks; only the second step differs: a phone number needs no address service, so it is
-/// checked against the validation rules and written the preferred way, <c>(206) 555-1234</c>
-/// (<see cref="PhoneNumberFormatter"/>, as the clients write it).
+/// same checks, but the new value comes first: a phone number needs no address service, and one
+/// the rules refuse is no change at all, so it is checked against the validation rules and written
+/// the preferred way, <c>(206) 555-1234</c> (<see cref="PhoneNumberFormatter"/>, as the clients
+/// write it), before the user is asked which phone number to change.
 ///
 /// <para>Three tools, called in turn:</para>
 /// <list type="number">
-///   <item><c>choose_phone_number_to_update</c>: which of the person's phone numbers.  If the user
-///   named none and the person has several, or named one the person doesn't have, the user picks one.</item>
 ///   <item><c>format_phone_number</c>: the new number, checked against the phone number rules and
 ///   formatted, or the rules it breaks.</item>
+///   <item><c>choose_phone_number_to_update</c>: which of the person's phone numbers.  It checks the
+///   new number again first, and asks nothing while it is invalid.  If the user named no phone
+///   number type and the person has several, or named one the person doesn't have, the user picks one.</item>
 ///   <item><c>update_staffing_resource_phone_number</c>: checks the change, shows the user the
 ///   current and the new number, and saves it only once the user confirms.</item>
 /// </list>
@@ -63,29 +65,32 @@ public class PhoneNumberUpdateTools(
     // The tools, as MCP sees them
     // ------------------------------------------------------------------------------------------
 
-    [McpServerTool(Name = "choose_phone_number_to_update", Title = "Choose the phone number to update", ReadOnly = true)]
-    [Description("Step 1 of changing a phone number (editors only): which of a staffing resource's existing " +
-                 "phone numbers to change. Pass the phone number type if the user named one (home, work, mobile...). " +
-                 "If they named none and the person has several, or named one the person doesn't have, the app " +
-                 "asks the user to pick. Returns the phone number id and the current number, or that the user cancelled.")]
-    public Task<object> ChoosePhoneNumberToUpdate(
-        McpServer server,
-        RequestContext<CallToolRequestParams> context,
-        [Description("The staffing resource's id, from search_staffing_resources or get_staffing_resource")] Guid staffingResourceId,
-        [Description("The phone number type the user named, e.g. 'home' or 'mobile'; leave out if they named none")] string phoneNumberType = null,
-        CancellationToken cancellationToken = default) =>
-        Run(server, context, _protection, input => ChoosePhoneNumberAsync(context.User, input, staffingResourceId, phoneNumberType, cancellationToken));
-
     [McpServerTool(Name = "format_phone_number", Title = "Check and format a phone number", ReadOnly = true)]
-    [Description("Step 2 of changing a phone number (editors only): checks the new number the user gave against " +
-                 "the phone number rules (a U.S. number, area code included) and writes it the preferred way, " +
-                 "e.g. '253.555.0147' becomes '(253) 555-0147'. Returns the formatted number, or the rules it breaks.")]
+    [Description("Step 1 of changing a phone number (editors only), before anything else: checks the new number " +
+                 "the user gave against the phone number rules (a U.S. number, area code included) and writes it the " +
+                 "preferred way, e.g. '253.555.0147' becomes '(253) 555-0147'. Returns the formatted number, or the " +
+                 "rules it breaks: then ask the user for a corrected number, and don't go on until it is valid.")]
     public Task<object> FormatPhoneNumber(
         McpServer server,
         RequestContext<CallToolRequestParams> context,
         [Description("The new phone number as the user gave it, area code included")] string number,
         CancellationToken cancellationToken = default) =>
         Run(server, context, _protection, _ => Task.FromResult(FormatNumber(context.User, number)));
+
+    [McpServerTool(Name = "choose_phone_number_to_update", Title = "Choose the phone number to update", ReadOnly = true)]
+    [Description("Step 2 of changing a phone number (editors only), once format_phone_number has accepted the new " +
+                 "number: which of a staffing resource's existing phone numbers to change. Pass the phone number type " +
+                 "if the user named one (home, work, mobile...). If they named none and the person has several, or " +
+                 "named one the person doesn't have, the app asks the user to pick. An invalid new number is refused " +
+                 "without asking. Returns the phone number id, the current and the new number, or that the user cancelled.")]
+    public Task<object> ChoosePhoneNumberToUpdate(
+        McpServer server,
+        RequestContext<CallToolRequestParams> context,
+        [Description("The staffing resource's id, from search_staffing_resources or get_staffing_resource")] Guid staffingResourceId,
+        [Description("The new number, from format_phone_number")] string number,
+        [Description("The phone number type the user named, e.g. 'home' or 'mobile'; leave out if they named none")] string phoneNumberType = null,
+        CancellationToken cancellationToken = default) =>
+        Run(server, context, _protection, input => ChoosePhoneNumberAsync(context.User, input, staffingResourceId, number, phoneNumberType, cancellationToken));
 
     [McpServerTool(Name = "update_staffing_resource_phone_number", Title = "Update a staffing resource's phone number",
         ReadOnly = false, Destructive = true, Idempotent = true)]
@@ -98,22 +103,95 @@ public class PhoneNumberUpdateTools(
         RequestContext<CallToolRequestParams> context,
         [Description("The staffing resource's id")] Guid staffingResourceId,
         [Description("The id of the phone number to change, from choose_phone_number_to_update")] Guid phoneNumberId,
-        [Description("The new number, from format_phone_number")] string number,
+        [Description("The new number, from choose_phone_number_to_update")] string number,
         CancellationToken cancellationToken = default) =>
         Run(server, context, _protection, input => UpdatePhoneNumberAsync(
             context.User, input, new PhoneNumberChange(staffingResourceId, phoneNumberId, number), cancellationToken));
 
     // ------------------------------------------------------------------------------------------
-    // Step 1: which phone number
+    // Step 1: check and format the new number
     // ------------------------------------------------------------------------------------------
 
-    /// <summary>The phone number to change: the one named, the only one, or the one the user picks.</summary>
+    /// <summary>
+    /// The number the user gave, written as <c>(206) 555-1234</c> if the phone number's own rules
+    /// accept it: the rules of the <c>number</c> property in the validation metadata, the rules the
+    /// clients check as the user types.  Rules across entities wait for the update, which knows the
+    /// phone number it changes.  First, so the user isn't asked which phone number to change for a
+    /// number that can't be saved.
+    /// </summary>
+    internal object FormatNumber(ClaimsPrincipal user, string number)
+    {
+        if (!TempHirePolicies.CanEdit(user))
+        {
+            return new { valid = false, message = NotAnEditor };
+        }
+
+        var text = (number ?? "").Trim();
+        var errors = NumberErrors(text);
+        if (errors.Count > 0)
+        {
+            return new
+            {
+                valid = false,
+                message = "That isn't a phone number TempHire can save. Nothing was changed. Tell the user what to correct.",
+                errors
+            };
+        }
+
+        return new
+        {
+            valid = true,
+            number = PhoneNumberFormatter.Format(text),
+            next = "Choose the phone number to change with choose_phone_number_to_update, with this number."
+        };
+    }
+
+    /// <summary>
+    /// The messages of the number property's rules that <paramref name="number"/> breaks.  No number
+    /// at all is one: the format rule leaves that to <c>[Required]</c>, which the metadata's
+    /// entity-wide <c>breeze</c> validator runs, not a rule of the property.
+    /// </summary>
+    private List<string> NumberErrors(string number) => string.IsNullOrWhiteSpace(number)
+        ? ["A new phone number is required."]
+        :
+    [
+        .. _validation.ValidateModel(new PhoneNumber { Number = number }, nameof(PhoneNumber), new ValidationOptions
+            {
+                Predicate = (_, property) => string.Equals(property?.PropertyName, nameof(PhoneNumber.Number), StringComparison.OrdinalIgnoreCase)
+            })
+            .Select(e => e.ErrorMessage)
+            .Distinct()
+    ];
+
+    // ------------------------------------------------------------------------------------------
+    // Step 2: which phone number
+    // ------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The phone number to change: the one named, the only one, or the one the user picks.  Only for
+    /// a valid new number: checked again here, before anything is asked, so a model that skips
+    /// <c>format_phone_number</c> can't have the user pick for a number that will be refused.
+    /// </summary>
     internal async Task<object> ChoosePhoneNumberAsync(
-        ClaimsPrincipal user, IUserInput input, Guid staffingResourceId, string phoneNumberType, CancellationToken cancellationToken)
+        ClaimsPrincipal user, IUserInput input, Guid staffingResourceId, string number, string phoneNumberType,
+        CancellationToken cancellationToken)
     {
         if (!TempHirePolicies.CanEdit(user))
         {
             return new { chosen = false, message = NotAnEditor };
+        }
+
+        var newNumber = (number ?? "").Trim();
+        var numberErrors = NumberErrors(newNumber);
+        if (numberErrors.Count > 0)
+        {
+            return new
+            {
+                chosen = false,
+                message = "The new number isn't a phone number TempHire can save, so no phone number was chosen. " +
+                          "Nothing was changed. Tell the user what to correct, and ask for a corrected number.",
+                errors = numberErrors
+            };
         }
 
         if (await ResourceAsync(_db, staffingResourceId, cancellationToken) is not { } resource)
@@ -167,7 +245,8 @@ public class PhoneNumberUpdateTools(
             phoneNumberId = chosen.Id,
             phoneNumberType = chosen.TypeName,
             currentNumber = chosen.Number,
-            next = "Ask for the new number if the user hasn't given it, then check it with format_phone_number."
+            newNumber = PhoneNumberFormatter.Format(newNumber),
+            next = "Update the phone number with update_staffing_resource_phone_number, with this id and newNumber."
         };
     }
 
@@ -184,54 +263,6 @@ public class PhoneNumberUpdateTools(
 
         return type;
     }
-
-    // ------------------------------------------------------------------------------------------
-    // Step 2: check and format the new number
-    // ------------------------------------------------------------------------------------------
-
-    /// <summary>
-    /// The number the user gave, written as <c>(206) 555-1234</c> if the phone number's own rules
-    /// accept it: the rules of the <c>number</c> property in the validation metadata, the rules the
-    /// clients check as the user types.  Rules across entities wait for the update, which knows the
-    /// phone number it changes.
-    /// </summary>
-    internal object FormatNumber(ClaimsPrincipal user, string number)
-    {
-        if (!TempHirePolicies.CanEdit(user))
-        {
-            return new { valid = false, message = NotAnEditor };
-        }
-
-        var text = (number ?? "").Trim();
-        var errors = NumberErrors(text);
-        if (errors.Count > 0)
-        {
-            return new
-            {
-                valid = false,
-                message = "That isn't a phone number TempHire can save. Nothing was changed. Tell the user what to correct.",
-                errors
-            };
-        }
-
-        return new
-        {
-            valid = true,
-            number = PhoneNumberFormatter.Format(text),
-            next = "Update the phone number with update_staffing_resource_phone_number."
-        };
-    }
-
-    /// <summary>The messages of the number property's rules that <paramref name="number"/> breaks.</summary>
-    private List<string> NumberErrors(string number) =>
-    [
-        .. _validation.ValidateModel(new PhoneNumber { Number = number }, nameof(PhoneNumber), new ValidationOptions
-            {
-                Predicate = (_, property) => string.Equals(property?.PropertyName, nameof(PhoneNumber.Number), StringComparison.OrdinalIgnoreCase)
-            })
-            .Select(e => e.ErrorMessage)
-            .Distinct()
-    ];
 
     // ------------------------------------------------------------------------------------------
     // Step 3: check, confirm and save

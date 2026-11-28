@@ -20,7 +20,7 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
         _db.Store(new PhoneNumberType { Id = MobileTypeId, Name = "Mobile" });
 
     // ------------------------------------------------------------------------------------------
-    // Step 1: which phone number
+    // Step 2: which phone number
     // ------------------------------------------------------------------------------------------
 
     [Fact]
@@ -28,11 +28,33 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
     {
         var (resource, _, phone) = _db.StoreValidResource();
 
-        var result = await CallAsync("choose_phone_number_to_update", new { staffingResourceId = resource.Id });
+        var result = await CallAsync("choose_phone_number_to_update", new { staffingResourceId = resource.Id, number = "253.555.0147" });
 
         Assert.True(result.GetProperty("chosen").GetBoolean());
         Assert.Equal(phone.Id, result.GetProperty("phoneNumberId").GetGuid());
         Assert.Equal("(206) 555-1234", result.GetProperty("currentNumber").GetString());
+        Assert.Equal("(253) 555-0147", result.GetProperty("newNumber").GetString());
+        Assert.Empty(_asked);
+    }
+
+    /// <summary>
+    /// "Change Isaac's phone number to 1234567", for a person with two phone numbers: the number
+    /// can't be saved, so the user isn't asked which phone number to change for it, even if the
+    /// model skips format_phone_number.
+    /// </summary>
+    [Theory]
+    [InlineData("1234567")]
+    [InlineData("253-555.0147")]
+    [InlineData("")]
+    public async Task An_invalid_new_number_is_refused_before_the_user_is_asked_which_phone_number(string number)
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+        _db.Store(Mobile(resource.Id));
+
+        var result = await CallAsync("choose_phone_number_to_update", new { staffingResourceId = resource.Id, number });
+
+        Assert.False(result.GetProperty("chosen").GetBoolean());
+        Assert.NotEmpty(result.GetProperty("errors").EnumerateArray());
         Assert.Empty(_asked);
     }
 
@@ -44,7 +66,7 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
         _db.Store(mobile);
         _user = question => Choose(question, mobile.Id.ToString());
 
-        var result = await CallAsync("choose_phone_number_to_update", new { staffingResourceId = resource.Id });
+        var result = await CallAsync("choose_phone_number_to_update", new { staffingResourceId = resource.Id, number = "253.555.0147" });
 
         Assert.Equal(mobile.Id, result.GetProperty("phoneNumberId").GetGuid());
         var choices = Choices(Assert.Single(_asked));
@@ -62,7 +84,7 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
         var mobile = Mobile(resource.Id);
         _db.Store(mobile);
 
-        var result = await CallAsync("choose_phone_number_to_update", new { staffingResourceId = resource.Id, phoneNumberType = type });
+        var result = await CallAsync("choose_phone_number_to_update", new { staffingResourceId = resource.Id, number = "253.555.0147", phoneNumberType = type });
 
         Assert.Equal(mobile.Id, result.GetProperty("phoneNumberId").GetGuid());
         Assert.Empty(_asked);
@@ -74,14 +96,14 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
         var (resource, _, _) = _db.StoreValidResource();
         _user = _ => new ElicitResult { Action = "cancel" };
 
-        var result = await CallAsync("choose_phone_number_to_update", new { staffingResourceId = resource.Id, phoneNumberType = "work" });
+        var result = await CallAsync("choose_phone_number_to_update", new { staffingResourceId = resource.Id, number = "253.555.0147", phoneNumberType = "work" });
 
         Assert.False(result.GetProperty("chosen").GetBoolean());
         Assert.Contains("has no work phone number", Assert.Single(_asked).Message);
     }
 
     // ------------------------------------------------------------------------------------------
-    // Step 2: check and format the new number
+    // Step 1: check and format the new number
     // ------------------------------------------------------------------------------------------
 
     [Theory]

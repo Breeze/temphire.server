@@ -97,7 +97,7 @@ C4Component
     Component(tokens, "Token checks", "OpenIddict validation, AudienceCheck", "A valid token issued for /mcp, else 401 pointing at the resource metadata")
     Component(mcp, "MCP server at /mcp", "MCP C# SDK, streamable HTTP, stateless", "McpAccessRules: Editor or Reader to call tools; update tools listed and callable for editors only")
     Component(write, "Address update tools", "AddressUpdateTools, McpUserInput", "choose_address_to_update, complete_address, update_staffing_resource_address; the user picks and confirms by elicitation")
-    Component(writePhone, "Phone number update tools", "PhoneNumberUpdateTools, PhoneNumberFormatter", "choose_phone_number_to_update, format_phone_number, update_staffing_resource_phone_number; checked with the phone number rules, written as (206) 555-1234")
+    Component(writePhone, "Phone number update tools", "PhoneNumberUpdateTools, PhoneNumberFormatter", "format_phone_number, choose_phone_number_to_update, update_staffing_resource_phone_number; the new number checked with the phone number rules and written as (206) 555-1234 first")
     Component(read, "Read tools", "StaffingTools, EF Core LINQ", "search_staffing_resources, get_staffing_resource, list_skills, rate_statistics, count_by_location, search_work_history")
     Component(dbctx, "Tenant-filtered data access", "TempHireDbContext", "Global query filter on the token's tenant")
     Component(save, "Save interceptor", "TempHirePersistenceManager", "Editor check, audit, row version, validation, as for any client save; phone numbers as (206) 555-1234")
@@ -142,8 +142,9 @@ C4Component
   existing address's street, city, state and ZIP code, or an existing phone number's number.  They
   check the user's role, the rows' tenant, that the address or phone number belongs to the person,
   and the validation rules, and they save through the same save interceptor as a client's save.
-  The phone number tools need no outside service: they check the new number with the phone number
-  rules and write it as `(206) 555-1234`, as the clients and the save interceptor do.  See
+  The phone number tools need no outside service, and start with the new number: they check it
+  with the phone number rules and write it as `(206) 555-1234`, as the clients and the save
+  interceptor do, before the user is asked which phone number to change.  See
   [Changing an address through Quinn](../README.md#changing-an-address-through-quinn) and
   [Changing a phone number through Quinn](../README.md#changing-a-phone-number-through-quinn).
 - **Stateless.**  Each MCP request carries the user's token and gets fresh tool instances with
@@ -207,8 +208,9 @@ sequenceDiagram
 check, the connection and the token checks are as in the question above (steps 3 and 5-7) and
 left out here, and so is each tool result going back to the model; for an editor the tool list
 includes the three address update tools (and the three phone number update tools).  A phone
-number change goes the same way, with `format_phone_number` in place of `complete_address`: it
-checks and formats the number in the server, with no call to Photon.
+number change goes much the same way, but starts with `format_phone_number`, which checks and
+formats the new number in the server, with no call to Photon; only a valid number goes on to
+`choose_phone_number_to_update`, which asks the user which phone number if needed.
 
 ```mermaid
 sequenceDiagram
