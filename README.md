@@ -783,8 +783,10 @@ The validation rules are written once, here, in two places:
   number is a U.S. number, in one field, written in any of the common ways - 10 digits, dashes,
   dots or spaces between its parts, the area code in parentheses, a leading 1 or +1 - and the
   clients rewrite a valid one as `(206) 555-1234` when the user leaves the field; a rate is a
-  valid amount and not negative; dates are valid dates; a date of birth is neither in the future
-  nor more than 123 years ago (the longest documented life is 122); and a staffing resource has at
+  valid amount, not negative, with at most two decimal places; a date of birth is neither in the
+  future nor more than 123 years ago (the longest documented life is 122); a job (work experience)
+  starts on or after the date of birth, or without one no more than 123 years ago, isn't in the
+  future, and ends after it starts or not at all (the current job); and a staffing resource has at
   least one address and one phone number, has a date of birth once it has a hire date, and is at
   least 18 years old when hired.
 
@@ -802,6 +804,13 @@ every rule before a save is sent.  The server checks them again when it saves
 (`TempHirePersistenceManager`), against the database as it will be after the save
 (`SaveValidationStore`).  Its messages name properties as the payload does (`'StateId' is
 required`, `The City field is required.`).
+
+There are no rules that a date is a date or an amount a number.  On the client, Breeze's own
+validators check each property's data type.  On the server, a value that isn't one never reaches
+a rule: Breeze can't read it into the entity, and the save fails with `400 Bad Request` before any
+rule runs (`UnreadableSaveBundleException`; `ABundleThatCannotBeReadIsABadRequest` in
+`TempHire.Server.Tests`).  A save that can be read but breaks a rule fails with Breeze's
+entity errors, as above.
 
 ### Validating the database as it will be after the save
 
@@ -837,7 +846,12 @@ knowledge of TempHire's model, so `SaveValidationStore` is TempHire's own code. 
 assistant such as Claude can write and maintain it: it reads the rules in
 `validation.metadata.json`, sees which entities they read (`store(type)`), and works out from the
 model how to load them.  That's how this one was written.  It loads a resource and all of its
-children generically, so a new rule about a resource and its children needs no change.  A rule that
+children generically, so a new rule about a resource and its children needs no change.  One thing
+follows from what it validates: a resource whenever the save touches it or any of its children, but
+a child only when the child is in the save.  So a rule between a resource and its children belongs
+on the resource, where every save checks it.  "A job doesn't start before the date of birth" is on
+both sides: on the job, so the job's From shows the error, and on the resource, which is what
+catches a date of birth changed on its own (`ADateOfBirthChangedOnItsOwnIsCheckedAgainstTheStoredJobs`).  A rule that
 reads beyond that, such as one comparing a resource with other resources, does.  When the rules
 change, ask the assistant to check that the store still loads everything they read.
 

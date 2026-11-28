@@ -1,5 +1,7 @@
 using System.Net;
 using Breeze.Persistence;
+using Newtonsoft.Json.Linq;
+using TempHire.Server.Persistence;
 using Microsoft.EntityFrameworkCore;
 using TempHire.Model;
 using Xunit;
@@ -218,5 +220,154 @@ public sealed class SaveRulesTests : IDisposable
 
         Assert.Null(_db.Load<Address>(address.Id));
         Assert.NotNull(_db.Load<Address>(replacement.Id));
+    }
+
+    /// <summary>The rule ids and properties of the errors a save fails with, sorted.</summary>
+    private async Task<List<(string Id, string Property)>> ErrorsOf(SaveBundle bundle)
+    {
+        var errors = await Assert.ThrowsAsync<EntityErrorsException>(() => _db.SaveAsync(bundle.Build()));
+        return [.. errors.EntityErrors.Select(e => (e.ErrorName, e.PropertyName)).OrderBy(e => e.ErrorName).ThenBy(e => e.PropertyName)];
+    }
+
+    [Fact]
+    public async Task AJobEndsAfterItStartsOrNotAtAll()
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+        var start = DateTime.Today.AddYears(-3);
+
+        foreach (var end in new[] { start, start.AddDays(-1) })
+        {
+            Assert.Equal(
+                [("WORK_EXPERIENCE_ENDS_AFTER_START", "From"), ("WORK_EXPERIENCE_ENDS_AFTER_START", "To")],
+                await ErrorsOf(new SaveBundle().Add(SaveFixture.Job(resource.Id, start, end))));
+        }
+
+        // The current job has no end; one that ended the day after it started is fine.
+        var current = SaveFixture.Job(resource.Id, start, null);
+        var oneDay = SaveFixture.Job(resource.Id, start, start.AddDays(1));
+        await _db.SaveAsync(new SaveBundle().Add(current).Add(oneDay).Build());
+        Assert.Null(_db.Load<WorkExperienceItem>(current.Id).To);
+        Assert.NotNull(_db.Load<WorkExperienceItem>(oneDay.Id));
+    }
+
+    [Fact]
+    public async Task AJobIsNotInTheFuture()
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+        var tomorrow = DateTime.Today.AddDays(1);
+
+        Assert.Equal(
+            [("PLAUSIBLE_WORK_START", "From"), ("WORK_END_NOT_IN_FUTURE", "To")],
+            await ErrorsOf(new SaveBundle().Add(SaveFixture.Job(resource.Id, tomorrow, tomorrow.AddDays(1)))));
+        Assert.Equal(
+            [("WORK_END_NOT_IN_FUTURE", "To")],
+            await ErrorsOf(new SaveBundle().Add(SaveFixture.Job(resource.Id, DateTime.Today.AddYears(-1), tomorrow))));
+
+        // Ending today is not in the future.
+        await _db.SaveAsync(new SaveBundle().Add(SaveFixture.Job(resource.Id, DateTime.Today.AddDays(-1), DateTime.Today)).Build());
+    }
+
+    [Fact]
+    public async Task WithoutADateOfBirthAJobGoesBackNoMoreThan123Years()
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+        Assert.Null(resource.DateOfBirth);
+
+        Assert.Equal(
+            [("PLAUSIBLE_WORK_START", "From")],
+            await ErrorsOf(new SaveBundle().Add(SaveFixture.Job(resource.Id, DateTime.Today.AddYears(-123).AddDays(-1), null))));
+
+        await _db.SaveAsync(new SaveBundle().Add(SaveFixture.Job(resource.Id, DateTime.Today.AddYears(-123), null)).Build());
+    }
+
+    [Fact]
+    public async Task AJobDoesNotStartBeforeTheDateOfBirth()
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+        using (var db = _db.NewContext())
+        {
+            db.StaffingResources.Single(r => r.Id == resource.Id).DateOfBirth = new DateTime(1990, 5, 15);
+            db.SaveChanges();
+        }
+
+        // The job is in the save; its resource is not, but is checked as the resource of a changed
+        // child.  Both rules report it, each on its own side.
+        Assert.Equal(
+            [("BORN_BEFORE_WORK_EXPERIENCE", "DateOfBirth"), ("WORK_EXPERIENCE_STARTS_AFTER_BIRTH", "From")],
+            await ErrorsOf(new SaveBundle().Add(SaveFixture.Job(resource.Id, new DateTime(1990, 5, 14), null))));
+
+        await _db.SaveAsync(new SaveBundle().Add(SaveFixture.Job(resource.Id, new DateTime(1990, 5, 15), null)).Build());
+    }
+
+    [Fact]
+    public async Task ADateOfBirthChangedOnItsOwnIsCheckedAgainstTheStoredJobs()
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+        _db.Store(SaveFixture.Job(resource.Id, new DateTime(2010, 1, 1), new DateTime(2012, 1, 1)));
+
+        // Only the resource is in the save; the job is in the database.
+        resource.DateOfBirth = new DateTime(2011, 1, 1);
+        Assert.Equal(
+            [("BORN_BEFORE_WORK_EXPERIENCE", "DateOfBirth")],
+            await ErrorsOf(new SaveBundle().Modify(resource, new { DateOfBirth = (DateTime?)null })));
+
+        resource.DateOfBirth = new DateTime(1988, 1, 1);
+        await _db.SaveAsync(new SaveBundle().Modify(resource, new { DateOfBirth = (DateTime?)null }).Build());
+        Assert.Equal(new DateTime(1988, 1, 1), _db.Load<StaffingResource>(resource.Id).DateOfBirth);
+    }
+
+    [Fact]
+    public async Task ARateHasAtMostTwoDecimalPlaces()
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+
+        foreach (var amount in new[] { 12.345m, 0.001m, 99.999m })
+        {
+            Assert.Equal([("RATE_TWO_DECIMALS", "Amount")], await ErrorsOf(new SaveBundle().Add(SaveFixture.Rate(resource.Id, amount))));
+        }
+
+        // Including amounts a double can't hold exactly, such as 0.29 (0.28999...).
+        foreach (var amount in new[] { 125m, 125.5m, 125.55m, 0.29m, 1234567.89m })
+        {
+            var rate = SaveFixture.Rate(resource.Id, amount);
+            await _db.SaveAsync(new SaveBundle().Add(rate).Build());
+            Assert.Equal(amount, _db.Load<Rate>(rate.Id).Amount);
+        }
+    }
+
+    /// <summary>
+    /// What a client that bypasses the UI might send.  Breeze can't read it into the entity, so
+    /// no rule ever sees it: the save fails as a bad request (400), not as a server error.
+    /// </summary>
+    [Theory]
+    [InlineData("From", "\"soon\"")]
+    [InlineData("From", "\"2020-02-30T00:00:00Z\"")]
+    [InlineData("From", "12345")]
+    [InlineData("From", "null")]
+    [InlineData("Amount", "\"lots\"")]
+    [InlineData("Amount", "1e30")]
+    public async Task ABundleThatCannotBeReadIsABadRequest(string property, string json)
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+        object entity = property == "Amount"
+            ? SaveFixture.Rate(resource.Id, 1m)
+            : SaveFixture.Job(resource.Id, new DateTime(2020, 1, 1), null);
+        var bundle = new SaveBundle().Add(entity).Build();
+        var payload = (JObject)bundle["entities"]![0]!;
+        payload.Remove(property); // Replacing it compares the values, which overflows for 1e30.
+        payload[property] = JToken.Parse(json);
+
+        var error = await Assert.ThrowsAsync<UnreadableSaveBundleException>(() => _db.SaveAsync(bundle));
+
+        Assert.StartsWith("The save could not be read: ", error.Message);
+        Assert.NotNull(error.InnerException);
+    }
+
+    [Fact]
+    public async Task AReadableBundleThatBreaksARuleIsNotABadRequest()
+    {
+        // The rules run once the bundle is read: their errors are entity errors, as before.
+        var (resource, _, _) = _db.StoreValidResource();
+        await Assert.ThrowsAsync<EntityErrorsException>(() => _db.SaveAsync(new SaveBundle().Add(SaveFixture.Rate(resource.Id, -1m)).Build()));
     }
 }

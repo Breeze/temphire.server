@@ -154,7 +154,7 @@ public class StaffingTools(TempHireDbContext db)
                     position = w.PositionTitle,
                     w.Location,
                     from = w.From.Year + "-" + w.From.Month,
-                    to = w.To.Year + "-" + w.To.Month,
+                    to = w.To.HasValue ? w.To.Value.Year + "-" + w.To.Value.Month : null,
                     w.Description
                 })
             })
@@ -278,7 +278,9 @@ public class StaffingTools(TempHireDbContext db)
 
         var total = await jobs.CountAsync(cancellationToken);
         var rows = await jobs
-            .OrderByDescending(w => w.To)
+            // Current jobs (no end date) first, then the most recently ended.
+            .OrderByDescending(w => w.To == null)
+            .ThenByDescending(w => w.To)
             .Take(Math.Clamp(limit, 1, 100))
             .Select(w => new
             {
@@ -288,7 +290,7 @@ public class StaffingTools(TempHireDbContext db)
                 position = w.PositionTitle,
                 w.Location,
                 from = w.From.Year + "-" + w.From.Month,
-                to = w.To.Year + "-" + w.To.Month
+                to = w.To.HasValue ? w.To.Value.Year + "-" + w.To.Value.Month : null
             })
             .ToListAsync(cancellationToken);
 

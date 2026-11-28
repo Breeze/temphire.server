@@ -30,6 +30,7 @@ public sealed class SaveFixture : IDisposable
     public static readonly Guid AddressTypeId = Guid.NewGuid();
     public static readonly Guid PhoneNumberTypeId = Guid.NewGuid();
     public static readonly Guid StateId = Guid.NewGuid();
+    public static readonly Guid RateTypeId = Guid.NewGuid();
 
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly ServiceProvider _services;
@@ -49,6 +50,7 @@ public sealed class SaveFixture : IDisposable
         db.AddressTypes.Add(new AddressType { Id = AddressTypeId, Name = "Home", DisplayName = "Home Address", Default = true });
         db.PhoneNumberTypes.Add(new PhoneNumberType { Id = PhoneNumberTypeId, Name = "Home", Default = true });
         db.States.Add(new State { Id = StateId, Name = "Washington", ShortName = "WA" });
+        db.RateTypes.Add(new RateType { Id = RateTypeId, Name = "Hourly", DisplayName = "Hourly", Sequence = 1 });
         db.SaveChanges();
     }
 
@@ -120,6 +122,17 @@ public sealed class SaveFixture : IDisposable
             Id = Guid.NewGuid(), StaffingResourceId = resourceId, PhoneNumberTypeId = PhoneNumberTypeId,
             Number = "(206) 555-1234", TenantId = Tenant,
         };
+
+    /// <summary>A job of a resource's, from <paramref name="from"/> to <paramref name="to"/> (null: the current job).</summary>
+    public static WorkExperienceItem Job(Guid resourceId, DateTime from, DateTime? to) =>
+        new()
+        {
+            Id = Guid.NewGuid(), StaffingResourceId = resourceId, From = from, To = to,
+            PositionTitle = "Analyst", Company = "Bluewater", Location = "Seattle", Description = "Reports", TenantId = Tenant,
+        };
+
+    public static Rate Rate(Guid resourceId, decimal amount) =>
+        new() { Id = Guid.NewGuid(), StaffingResourceId = resourceId, RateTypeId = RateTypeId, Amount = amount, TenantId = Tenant };
 
     /// <summary>A resource with an address and a phone number, stored: one that passes every rule.</summary>
     public (StaffingResource Resource, Address Address, PhoneNumber Phone) StoreValidResource()

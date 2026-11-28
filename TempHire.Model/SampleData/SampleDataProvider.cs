@@ -187,7 +187,7 @@ public partial class SampleDataProvider
             var random = new Random(BitConverter.ToInt32(resource.Id.ToByteArray(), 0));
             var jobs = work[resource.Id].ToList();
             var firstJob = jobs.Count > 0 ? jobs.Min(w => w.From) : new DateTime(1995, 6, 1);
-            var lastJob = jobs.Count > 0 ? jobs.Max(w => w.To) : new DateTime(2011, 6, 1);
+            var lastJob = jobs.Count > 0 ? jobs.Max(w => w.To ?? w.From) : new DateTime(2011, 6, 1);
 
             resource.DateOfBirth = firstJob.AddYears(-22 - random.Next(0, 4)).AddDays(-random.Next(0, 365)).Date;
             resource.HireDate = lastJob.AddDays(random.Next(14, 120)).Date;
@@ -417,10 +417,10 @@ public partial class SampleDataProvider
         context.Add(NewWork(r.Id, new DateTime(1992, 4, 1), new DateTime(1998, 3, 1), "Hobson Foods",
                                      "Tacoma WA", "Junior Chemist",
                                      "Developed new food additives.  Was banned from employeed cafeteria."));
-        context.Add(NewWork(r.Id, new DateTime(1998, 3, 2), new DateTime(1995, 8, 4), "Pharmabiz",
+        context.Add(NewWork(r.Id, new DateTime(1998, 3, 2), new DateTime(2005, 8, 4), "Pharmabiz",
                                      "Wilmington NC", "Chemist",
                                      "Responsible for validation of analytical methods and testing in support of pharmaceutical product development."));
-        context.Add(NewWork(r.Id, new DateTime(1995, 8, 4), new DateTime(2009, 12, 21), "Colaca",
+        context.Add(NewWork(r.Id, new DateTime(2005, 8, 4), new DateTime(2009, 12, 21), "Colaca",
                                      "Point Comfort TX", "Senior Chemist",
                                      "Provided technical analytical support to the laboratory for day-to-day operations and long term technical advancement of the department."));
         context.Add(NewSkill(r.Id, "Sales"));
