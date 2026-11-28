@@ -205,8 +205,8 @@ public partial class SampleDataProvider
 
         for (var i = 0; i < jobs; i++)
         {
-            var from = start.AddDays(span * i).Date;
-            var to = start.AddDays(span * (i + 1) - 1).Date;
+            var from = DateOnly.FromDateTime(start.AddDays(span * i));
+            var to = DateOnly.FromDateTime(start.AddDays(span * (i + 1) - 1));
             var title = i == jobs - 1 ? currentTitle : Pick(profession.Titles, random);
             var location = random.Next(3) == 0 ? Pick(Cities, random) : city;
 

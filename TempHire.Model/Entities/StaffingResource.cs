@@ -33,10 +33,10 @@ public class StaffingResource : AuditEntityBase
     public string Summary { get; set; }
 
     /// <summary>Optional.  The validation metadata checks that it is before <see cref="HireDate"/>.</summary>
-    public DateTime? DateOfBirth { get; set; }
+    public DateOnly? DateOfBirth { get; set; }
 
     /// <summary>Optional.  The validation metadata checks that it is after <see cref="DateOfBirth"/>.</summary>
-    public DateTime? HireDate { get; set; }
+    public DateOnly? HireDate { get; set; }
 
     public ICollection<Address> Addresses { get; set; } = [];
 

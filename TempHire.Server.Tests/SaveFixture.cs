@@ -30,6 +30,9 @@ public sealed class SaveFixture : IDisposable
     public static readonly Guid AddressTypeId = Guid.NewGuid();
     public static readonly Guid PhoneNumberTypeId = Guid.NewGuid();
     public static readonly Guid StateId = Guid.NewGuid();
+
+    /// <summary>Today, for the date-only properties: date of birth, hire date, a job's From and To.</summary>
+    public static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
     public static readonly Guid RateTypeId = Guid.NewGuid();
 
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
@@ -83,6 +86,15 @@ public sealed class SaveFixture : IDisposable
         return await manager.SaveChangesAsync(bundle);
     }
 
+    /// <summary>Breeze's metadata, as <c>/api/model/Metadata</c> serves it.</summary>
+    public JObject Metadata()
+    {
+        using var db = NewContext();
+        using var scope = _services.CreateScope();
+        var manager = new TempHirePersistenceManager(db, new ClaimsPrincipal(), scope.ServiceProvider.GetRequiredService<ValidationService>());
+        return JObject.Parse(manager.Metadata());
+    }
+
     /// <summary>Stores entities directly, as data that is already in the database.</summary>
     public void Store(params object[] entities) => StoreFor(Tenant, entities);
 
@@ -124,7 +136,7 @@ public sealed class SaveFixture : IDisposable
         };
 
     /// <summary>A job of a resource's, from <paramref name="from"/> to <paramref name="to"/> (null: the current job).</summary>
-    public static WorkExperienceItem Job(Guid resourceId, DateTime from, DateTime? to) =>
+    public static WorkExperienceItem Job(Guid resourceId, DateOnly from, DateOnly? to) =>
         new()
         {
             Id = Guid.NewGuid(), StaffingResourceId = resourceId, From = from, To = to,

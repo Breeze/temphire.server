@@ -69,6 +69,13 @@ public class TempHirePersistenceManager(
     /// never reads or writes a tenant id (it is also <c>[JsonIgnore]</c>), so the <c>TenantId</c>
     /// columns and the <c>Tenant</c> type are left out.  Left in, the client would generate them
     /// into its entity classes and require a value for every new entity.
+    ///
+    /// <para>
+    /// Breeze gives a <c>DateTime</c> property its <c>date</c> validator but not a
+    /// <c>DateOnly</c> one (date of birth, hire date, a job's From and To), and the client only runs
+    /// the validators the metadata lists.  Added here, so a date that isn't one is caught on the
+    /// client, as it was when these were <c>DateTime</c>s.
+    /// </para>
     /// </summary>
     protected override string BuildJsonMetadata()
     {
@@ -88,6 +95,15 @@ public class TempHirePersistenceManager(
                              .ToList())
                 {
                     tenantId.Remove();
+                }
+
+                foreach (var dateOnly in properties.Where(p => (string)p["dataType"] == "DateOnly"))
+                {
+                    var validators = dateOnly["validators"] as JArray ?? (JArray)(dateOnly["validators"] = new JArray());
+                    if (!validators.Any(v => (string)v["name"] == "date"))
+                    {
+                        validators.Add(new JObject { ["name"] = "date" });
+                    }
                 }
             }
         }
