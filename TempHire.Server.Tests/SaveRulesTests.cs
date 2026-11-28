@@ -189,6 +189,51 @@ public sealed class SaveRulesTests : IDisposable
         Assert.Null(_db.Load<PhoneNumber>(phone.Id));
     }
 
+    /// <summary>
+    /// Numbers the North American Numbering Plan can have, in any format: toll-free, an area code
+    /// that is assigned today (959) although its exchange use is reserved, the 555 exchange
+    /// (fictional 0100-0199 and directory assistance 1212 too), an exchange with 0 or 1 in the
+    /// middle, and the territories.  The same cases as the clients' tests and the editor project.
+    /// </summary>
+    [Theory]
+    [InlineData("(800) 555-1234")]
+    [InlineData("(959) 555-1234")]
+    [InlineData("(212) 555-0123")]
+    [InlineData("(206) 555-1212")]
+    [InlineData("(206) 201-1234")]
+    [InlineData("(787) 976-1234")]
+    [InlineData("+1 340-555-1234")]
+    public async Task APossibleNumberIsAccepted(string number) => await ACommonPhoneNumberFormatIsAccepted(number);
+
+    /// <summary>
+    /// Numbers the plan can never have, however they are written: an area code or exchange starting
+    /// with 0 or 1, an N11 service code (411, 911) as either, an area code reserved for expanding
+    /// the plan (N9X) or in a reserved block (37X, 96X) or 950, and the exchanges 950 (carrier
+    /// access) and 958/959 (plant test).
+    /// </summary>
+    [Theory]
+    [InlineData("(106) 555-1234")]
+    [InlineData("(006) 555-1234")]
+    [InlineData("(911) 555-1234")]
+    [InlineData("(411) 555-1234")]
+    [InlineData("(292) 555-1234")]
+    [InlineData("(999) 555-1234")]
+    [InlineData("(375) 555-1234")]
+    [InlineData("(965) 555-1234")]
+    [InlineData("(950) 555-1234")]
+    [InlineData("(206) 155-1234")]
+    [InlineData("(206) 055-1234")]
+    [InlineData("(206) 411-1234")]
+    [InlineData("(206) 911-1234")]
+    [InlineData("(206) 950-1234")]
+    [InlineData("(206) 958-1234")]
+    [InlineData("(206) 959-1234")]
+    [InlineData("1-106-555-1234")]
+    [InlineData("1206555123")]
+    [InlineData("+1 (911) 555-1234")]
+    [InlineData("2069111234")]
+    public async Task AnImpossibleNumberIsRefused(string number) => await AnyOtherPhoneNumberIsRefused(number);
+
     [Fact]
     public async Task ARuleBrokenByTwoUsersTogetherIsCaught()
     {

@@ -781,7 +781,9 @@ The validation rules are written once, here, in two places:
 - **the validation metadata**, `TempHire.Server/Validation/validation.metadata.json`, for the rules
   annotations cannot express: an address is a U.S. address, with a state and a ZIP code; a phone
   number is a U.S. number, in one field, written in any of the common ways - 10 digits, dashes,
-  dots or spaces between its parts, the area code in parentheses, a leading 1 or +1 - and the
+  dots or spaces between its parts, the area code in parentheses, a leading 1 or +1 - and is one
+  the North American Numbering Plan can have (an area code and an exchange that start with 2-9
+  and aren't service codes like 411 or 911 or codes the plan reserves; 555 is allowed), and the
   clients rewrite a valid one as `(206) 555-1234` when the user leaves the field; a rate is a
   valid amount, not negative, with at most two decimal places; a date of birth is neither in the
   future nor more than 123 years ago (the longest documented life is 122); a job (work experience)
