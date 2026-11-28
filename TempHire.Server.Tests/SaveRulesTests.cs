@@ -2,6 +2,7 @@ using System.Net;
 using Breeze.Persistence;
 using Newtonsoft.Json.Linq;
 using TempHire.Server.Persistence;
+using TempHire.Server.PhoneNumbers;
 using Microsoft.EntityFrameworkCore;
 using TempHire.Model;
 using Xunit;
@@ -163,7 +164,61 @@ public sealed class SaveRulesTests : IDisposable
 
         await _db.SaveAsync(new SaveBundle().Add(phone).Build());
 
-        Assert.Equal(number, _db.Load<PhoneNumber>(phone.Id).Number);
+        // Saved the preferred way, whichever way it came (see the tests below).
+        Assert.Equal(PhoneNumberFormatter.Format(number), _db.Load<PhoneNumber>(phone.Id).Number);
+    }
+
+    /// <summary>
+    /// The save writes every phone number as <c>(206) 555-1234</c>, as the clients do when the
+    /// user leaves the field, so a save that skipped the clients' formatting stores it all the same;
+    /// and the save result says so, for the Breeze client to show.
+    /// </summary>
+    [Theory]
+    [InlineData("2065551234")]
+    [InlineData("206.555.1234")]
+    [InlineData("+1 206 555 1234")]
+    public async Task ANewPhoneNumberIsSavedThePreferredWay(string number)
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+        var phone = SaveFixture.Phone(resource.Id);
+        phone.Number = number;
+
+        var result = await _db.SaveAsync(new SaveBundle().Add(phone).Build());
+
+        Assert.Equal("(206) 555-1234", _db.Load<PhoneNumber>(phone.Id).Number);
+        Assert.Equal("(206) 555-1234", Assert.IsType<PhoneNumber>(Assert.Single(result.Entities)).Number);
+    }
+
+    [Fact]
+    public async Task AChangedPhoneNumberIsSavedThePreferredWay()
+    {
+        var (_, _, phone) = _db.StoreValidResource();
+        var original = phone.Number;
+        phone.Number = "253-555-0147";
+
+        await _db.SaveAsync(new SaveBundle().Modify(phone, new { Number = original }).Build());
+
+        Assert.Equal("(253) 555-0147", _db.Load<PhoneNumber>(phone.Id).Number);
+    }
+
+    /// <summary>
+    /// A number stored before the formatting, saved again for another change (here, its primary
+    /// flag): the number isn't among the values the client changed, and is formatted all the same
+    /// (Breeze writes all of a modified entity's columns).
+    /// </summary>
+    [Fact]
+    public async Task AStoredNumberIsFormattedWhenItsPhoneNumberIsSavedForAnotherChange()
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+        var phone = SaveFixture.Phone(resource.Id);
+        phone.Number = "253.555.0147";
+        _db.Store(phone);
+        phone.Primary = true;
+
+        await _db.SaveAsync(new SaveBundle().Modify(phone, new { Primary = false }).Build());
+
+        var saved = _db.Load<PhoneNumber>(phone.Id);
+        Assert.Equal(("(253) 555-0147", true), (saved.Number, saved.Primary));
     }
 
     [Theory]

@@ -1,7 +1,7 @@
 # Quinn's architecture
 
 Quinn is TempHire's AI assistant: it answers questions about the signed-in user's company's
-staffing data, and lets an editor change an existing address.  This page opens up the *Quinn*
+staffing data, and lets an editor change an existing address or phone number.  This page opens up the *Quinn*
 component of [TempHire's C4 model](ARCHITECTURE.md): Quinn's components (C4 level 3), the flow of
 a question and of a change (dynamic views, drawn as sequence diagrams), and why it is built this
 way.  The README's [Quinn, the assistant](../README.md#quinn-the-assistant) describes each part in
@@ -97,9 +97,10 @@ C4Component
     Component(tokens, "Token checks", "OpenIddict validation, AudienceCheck", "A valid token issued for /mcp, else 401 pointing at the resource metadata")
     Component(mcp, "MCP server at /mcp", "MCP C# SDK, streamable HTTP, stateless", "McpAccessRules: Editor or Reader to call tools; update tools listed and callable for editors only")
     Component(write, "Address update tools", "AddressUpdateTools, McpUserInput", "choose_address_to_update, complete_address, update_staffing_resource_address; the user picks and confirms by elicitation")
+    Component(writePhone, "Phone number update tools", "PhoneNumberUpdateTools, PhoneNumberFormatter", "choose_phone_number_to_update, format_phone_number, update_staffing_resource_phone_number; checked with the phone number rules, written as (206) 555-1234")
     Component(read, "Read tools", "StaffingTools, EF Core LINQ", "search_staffing_resources, get_staffing_resource, list_skills, rate_statistics, count_by_location, search_work_history")
     Component(dbctx, "Tenant-filtered data access", "TempHireDbContext", "Global query filter on the token's tenant")
-    Component(save, "Save interceptor", "TempHirePersistenceManager", "Editor check, audit, row version, validation, as for any client save")
+    Component(save, "Save interceptor", "TempHirePersistenceManager", "Editor check, audit, row version, validation, as for any client save; phone numbers as (206) 555-1234")
   }
 
   Boundary(services, "External service") {
@@ -114,10 +115,13 @@ C4Component
   Rel(mcpClient, tokens, "MCP requests", "HTTP, bearer token")
   Rel(tokens, mcp, "Authenticated user")
   Rel(mcp, write, "Editors")
+  Rel(mcp, writePhone, "Editors")
   Rel(mcp, read, "Readers and editors")
   Rel(read, dbctx, "LINQ queries")
   Rel(write, dbctx, "Reads the address")
   Rel(write, save, "Saves after the user confirms", "Breeze save bundle")
+  Rel(writePhone, dbctx, "Reads the phone number")
+  Rel(writePhone, save, "Saves after the user confirms", "Breeze save bundle")
   Rel(save, dbctx, "Writes")
   Rel(write, photon, "Completes the new address", "HTTPS")
   Rel(dbctx, business, "SQL", "EF Core")
@@ -134,11 +138,14 @@ C4Component
 - **The read tools query with EF Core LINQ, not SQL**, through the same `TempHireDbContext` as
   Breeze, so the tenant filter applies to them as to everything else.  The model fills in a tool's
   parameters (a name, a skill, a state); it never writes a query.
-- **The address update tools** are the only ones that change data, and only an existing
-  address's street, city, state and ZIP code.  They check the user's role, the rows' tenant, that
-  the address belongs to the person, and the validation rules, and they save through the same
-  save interceptor as a client's save.  See
-  [Changing an address through Quinn](../README.md#changing-an-address-through-quinn).
+- **The address and phone number update tools** are the only ones that change data, and only an
+  existing address's street, city, state and ZIP code, or an existing phone number's number.  They
+  check the user's role, the rows' tenant, that the address or phone number belongs to the person,
+  and the validation rules, and they save through the same save interceptor as a client's save.
+  The phone number tools need no outside service: they check the new number with the phone number
+  rules and write it as `(206) 555-1234`, as the clients and the save interceptor do.  See
+  [Changing an address through Quinn](../README.md#changing-an-address-through-quinn) and
+  [Changing a phone number through Quinn](../README.md#changing-a-phone-number-through-quinn).
 - **Stateless.**  Each MCP request carries the user's token and gets fresh tool instances with
   that request's tenant-filtered context.  A tool that needs the user's answer answers its call
   with the question; the client calls again with the answer (multi round-trip requests, MCP's
@@ -199,7 +206,9 @@ sequenceDiagram
 *"Change Ann Lee's home address to 908 W Capital Way, Tacoma"*, asked by an editor.  The budget
 check, the connection and the token checks are as in the question above (steps 3 and 5-7) and
 left out here, and so is each tool result going back to the model; for an editor the tool list
-includes the three address update tools.
+includes the three address update tools (and the three phone number update tools).  A phone
+number change goes the same way, with `format_phone_number` in place of `complete_address`: it
+checks and formats the number in the server, with no call to Photon.
 
 ```mermaid
 sequenceDiagram

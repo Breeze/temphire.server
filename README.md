@@ -171,13 +171,15 @@ real SQL and need no SQL Server:
 
 | Tests | What they cover |
 |---|---|
-| `SaveRulesTests` | Saves through the real save pipeline: lookups are read-only, another company's rows can't be changed, the validation rules hold against the database as it will be after the save (deleting the last address alone, two users together), and errors name the property as the client knows it |
+| `SaveRulesTests` | Saves through the real save pipeline: lookups are read-only, another company's rows can't be changed, the validation rules hold against the database as it will be after the save (deleting the last address alone, two users together), errors name the property as the client knows it, and phone numbers are saved as `(206) 555-1234` whichever way they came |
+| `PhoneNumberFormatterTests` | The C# twin of the clients' `formatPhoneNumber`, with the same cases: every accepted format becomes `(206) 555-1234`, anything without ten digits is left alone |
 | `ConcurrencyTests` | Optimistic concurrency: which entities carry a version, how a save increments it, and that changing or deleting a row someone else changed is a conflict that writes nothing |
 | `SampleDataTests` | All the sample data passes every rule the server checks on a save, with a positive control |
 | `DateOnlyTests` | Date of birth, hire date and a job's dates are calendar dates: `DateOnly` in the Breeze metadata, `"2005-08-04"` on the wire both ways, stored as that day |
 | `ResourceQueryTests` | The staffing resource queries return what the client asks for, and load related collections with one SQL query each (the client's load and Quinn's) |
 | `AuthorizationRulesTests` | Every controller action declares who may call it, and the save and Quinn's tools check the same roles as the policies |
 | `AddressUpdateToolsTests` | Changing an address through the MCP tools, with an MCP client over HTTP and a stand-in for the user: which address, completing the new one (with the house number and ZIP code Photon lacks), and the save only after the user confirms, through the save interceptor; another resource's or company's address, a change that breaks the rules, a reader, and an answer the tool never asked for change nothing |
+| `PhoneNumberUpdateToolsTests` | Changing a phone number through the MCP tools, the same way: which phone number, checking and formatting the new one with the phone number rules, and the save only after the user confirms; an invalid number (not formatted into a valid one), another resource's or company's phone number, and a reader change nothing |
 | `ToolResultChangesTests` | What the tools of an answer saved, read from their results for the client to refresh and to keep with the answer, and only what a result reports under `changed` |
 | `QuinnQuestionsTests` | The questions Quinn's answer waits on: only the user asked can answer, once, with one of the choices offered; a question whose answer stream ends is cancelled |
 | `QuinnUsageTests` | Quinn's budgets: days, weeks and months in UTC, which rule applies, what tokens cost (cache reads and writes included), and which budget stops a user and until when |
@@ -207,7 +209,8 @@ client ──POST /api/agent/chat──► AgentController ──► QuinnAgent 
  (pane)  (access token)                                 │                  │ tool calls
                                                         └── MCP client ────┴──► /mcp (MCP server)
                                                           (user's token)          StaffingTools ──► EF Core
-                                                                                  AddressUpdateTools (editors)
+                                                                                  AddressUpdateTools,
+                                                                                  PhoneNumberUpdateTools (editors)
 ```
 
 - **The client** only shows the conversation.  It sends the conversation so far to
@@ -228,8 +231,10 @@ client ──POST /api/agent/chat──► AgentController ──► QuinnAgent 
   skill or location, one person's details, skills, rate statistics, counts by location, and work
   history.  They query with **EF Core LINQ, not SQL**, through the same `TempHireDbContext` as
   Breeze, so the tenant filter applies to them as to everything else.  The tools in
-  `AddressUpdateTools` let an editor change an existing address, and nothing else; see
-  [Changing an address through Quinn](#changing-an-address-through-quinn).
+  `AddressUpdateTools` and `PhoneNumberUpdateTools` let an editor change an existing address or
+  phone number, and nothing else; see
+  [Changing an address through Quinn](#changing-an-address-through-quinn) and
+  [Changing a phone number through Quinn](#changing-a-phone-number-through-quinn).
 - **The agent calls the MCP server as the user.**  `QuinnAgent` connects to `/mcp` over HTTP with
   the signed-in user's own access token, so the tools run with that user's identity and company.
   Nothing in the agent can reach another company's data, whatever the model asks for.  The app's
@@ -251,7 +256,9 @@ client ──POST /api/agent/chat──► AgentController ──► QuinnAgent 
 
 An experiment in letting Quinn change data, safely: an **editor** can ask Quinn to change an
 existing address of a staffing resource (*Change Ann Lee's home address to 908 W Capital Way,
-Tacoma*).  Nothing else can change: no new address, no other property, no other data.
+Tacoma*).  Nothing else can change: no new address, no other property, no other data, except
+an existing phone number, which works the same way (see
+[Changing a phone number through Quinn](#changing-a-phone-number-through-quinn)).
 
 1. **Which address.**  `choose_address_to_update` takes the person and the address type, if the
    user named one.  If they named none and the person has several addresses, or named one the
@@ -314,6 +321,32 @@ answer and sends back with the conversation; `AgentController` puts it in front 
 (`[Saved in this answer: ...]`).  The conversation comes back without the tool calls of earlier
 answers, and without the summary Quinn, seeing an answer that said it had changed an address and
 no update behind it, took the change back on the next question.
+
+### Changing a phone number through Quinn
+
+An **editor** can also ask Quinn to change an existing phone number of a staffing resource
+(*Change Ann Lee's mobile number to 253.555.0147*), in three steps like the address's, with the
+same checks (`PhoneNumberUpdateTools`; what the two share is in `Mcp/EditingTools.cs`).  Only the
+second step differs: a phone number needs no address service.
+
+1. **Which phone number.**  `choose_phone_number_to_update` takes the person and the phone number
+   type, if the user named one (*mobile*, *work phone*).  If they named none and the person has
+   several, or named one the person doesn't have, the pane shows them as radio buttons.
+2. **The new number, checked and formatted.**  `format_phone_number` checks the number against the
+   phone number's rules in the validation metadata (`PHONE_NUMBER_FORMAT`, the rules the clients
+   check as the user types) and returns it written the preferred way, `(206) 555-1234`
+   (`PhoneNumberFormatter`, the C# twin of the clients' `formatPhoneNumber`), or the rule's message,
+   for Quinn to ask for a corrected number.  A number the rules refuse is never formatted into one
+   they accept: `253-555.0147` mixes its separators and stays refused, although it has ten digits.
+3. **Check, confirm, save.**  `update_staffing_resource_phone_number` checks the change - an
+   editor, the user's company, the person's phone number, only its number, the validation rules on
+   the number as given - then formats it, so the pane shows the number as it will be saved, with
+   Confirm and Cancel.  A number that is the stored one written another way is no change.  It is
+   saved through the save interceptor, as a Breeze save bundle, like the address; the result's
+   `changed` entry has the client reload the person, as after an address change.
+
+The save interceptor formats every phone number it saves anyway (see [Validation](#validation)),
+so the tool's own formatting is for the confirmation: the user confirms what is stored.
 
 ### Ollama or Claude
 
@@ -702,7 +735,7 @@ origin in `AllowedClientOrigins` for CORS.
 
 Two Identity roles, `TempHireRoles`:
 
-| | Home | Resource Management | Add, edit, delete | Quinn's answers about the data | Change an address through Quinn |
+| | Home | Resource Management | Add, edit, delete | Quinn's answers about the data | Change an address or phone number through Quinn |
 |---|---|---|---|---|---|
 | **Editor** | yes | yes | yes | yes | yes |
 | **Reader** | yes | yes, read-only | no | yes | no |
@@ -716,7 +749,7 @@ Two Identity roles, `TempHireRoles`:
   | Anyone | The sign-in page, `connect/authorize`, `connect/token`, `connect/logout`, `connect/register`, the metadata under `.well-known`, the client app's own files |
   | Any signed-in user | `api/account/me`; the Breeze metadata (`api/model`) and the shared lookups (`api/lookups`), which the client loads at sign-in; the validation metadata; Quinn's `api/agent/*`; connecting to `/mcp` |
   | Editor or Reader (`ReadStaffingData`) | The Resource Management workspace's queries (`api/resourcemgt`): `StaffingResources`, `StaffingResourceListItems` and the child collections; the MCP tools that read |
-  | Editor (`EditStaffingData`) | `api/resourcemgt/SaveChanges`; `api/address/suggest`; the MCP address update tools |
+  | Editor (`EditStaffingData`) | `api/resourcemgt/SaveChanges`; `api/address/suggest`; the MCP address and phone number update tools |
 
   Anyone else gets `401` (not signed in) or `403 Forbidden` (signed in, wrong role).
 - **Deny by default.**  A fallback policy requires a signed-in user for any endpoint that doesn't
@@ -725,13 +758,13 @@ Two Identity roles, `TempHireRoles`:
   its rule, so a new endpoint fails the tests until someone decides who may call it.
 - **Checked twice where it matters.**  The save interceptor (`TempHirePersistenceManager`) refuses
   a save by anyone but an editor again, and the MCP server's filters (`McpAccessRules`) refuse a
-  tool call by a user with neither role, and an address update by anyone but an editor.  They use the same `TempHirePolicies.CanEdit` and `CanRead` as the
+  tool call by a user with neither role, and an address or phone number update by anyone but an editor.  They use the same `TempHirePolicies.CanEdit` and `CanRead` as the
   policies, so the rules live in one place.
 - **The clients follow them**, from the roles `api/account/me` returns: they keep Resource
   Management to editors and readers, and leave out what a reader may not do.  None of that is
   security; it only keeps a client from offering what the server refuses.
 - **Quinn follows them too.**  An editor and a reader get the same answers; only an editor is
-  offered the tools that change an address, and Quinn's system prompt tells a reader that their
+  offered the tools that change an address or phone number, and Quinn's system prompt tells a reader that their
   account can only read.  A user with neither role can still chat with Quinn, about its name for
   instance, but every tool call answers "Access denied" (`McpAccessRules`, the MCP server's
   filters), and Quinn's system prompt says the user has no access, so it tells them so rather than
@@ -785,7 +818,10 @@ The validation rules are written once, here, in two places:
   dots or spaces between its parts, the area code in parentheses, a leading 1 or +1 - and is one
   the North American Numbering Plan can have (an area code and an exchange that start with 2-9
   and aren't service codes like 411 or 911 or codes the plan reserves; 555 is allowed), and the
-  clients rewrite a valid one as `(206) 555-1234` when the user leaves the field; a rate is a
+  clients rewrite a valid one as `(206) 555-1234` when the user leaves the field, and the save
+  interceptor stores every phone number it saves that way (`PhoneNumberFormatter`, the clients'
+  `formatPhoneNumber` in C#, after the rules have passed), so a save that skipped the clients'
+  formatting stores the preferred format all the same; a rate is a
   valid amount, not negative, with at most two decimal places; a date of birth is neither in the
   future nor more than 123 years ago (the longest documented life is 122); a job (work experience)
   starts on or after the date of birth, or without one no more than 123 years ago, isn't in the
@@ -1031,7 +1067,8 @@ temphire.server/
 │   ├── Agent/                 # Quinn: persona, chat client factory, agent
 │   │   └── Usage/             # budgets: quota rules, usage table and its DbContext, store
 │   ├── Migrations/QuinnUsage/ # the usage table's migrations
-│   ├── Mcp/                   # MCP server tools (StaffingTools)
+│   ├── Mcp/                   # MCP server tools: StaffingTools (read), AddressUpdateTools, PhoneNumberUpdateTools (editors)
+│   ├── PhoneNumbers/          # PhoneNumberFormatter: (206) 555-1234, for the save and Quinn
 │   ├── Persistence/
 │   │   ├── TempHirePersistenceManager.cs   # ← DomainModel/SaveInterceptor.cs
 │   │   └── SaveValidationStore.cs   # what the save-time rules read from the database

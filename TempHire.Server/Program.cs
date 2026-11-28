@@ -317,15 +317,17 @@ builder.Services
         options.ServerInstructions =
             "Staffing data of the signed-in user's company: staffing resources with their " +
             "addresses, phone numbers, rates (US dollars), skills and work history.  Read-only, except " +
-            "that an editor can change an existing address of a staffing resource, in three steps: " +
-            "choose_address_to_update, complete_address, update_staffing_resource_address.  The user " +
-            "picks and confirms in the client (elicitation); nothing changes without their confirmation.";
+            "that an editor can change an existing address or phone number of a staffing resource, each in " +
+            "three steps: choose_address_to_update, complete_address, update_staffing_resource_address; " +
+            "choose_phone_number_to_update, format_phone_number, update_staffing_resource_phone_number.  The " +
+            "user picks and confirms in the client (elicitation); nothing changes without their confirmation.";
     })
     .WithHttpTransport(options => options.Stateless = true)
     .WithTools<StaffingTools>(mcpToolJson)
-    // The address update, for editors: see AddressUpdateTools.
+    // The address and phone number updates, for editors: see AddressUpdateTools, PhoneNumberUpdateTools.
     .WithTools<AddressUpdateTools>(mcpToolJson)
-    // Who may use which tool: readers and editors read, only editors change an address.
+    .WithTools<PhoneNumberUpdateTools>(mcpToolJson)
+    // Who may use which tool: readers and editors read, only editors change an address or phone number.
     .WithTempHireAccessRules();
 
 // ---------------------------------------------------------------------------------------------
