@@ -11,10 +11,10 @@ public class WorkExperienceItem : AuditEntityBase, IHasRoot
     public Guid Id { get; set; }
 
     /// <summary>When the job started.  Required: a non-nullable column, which Breeze requires too.</summary>
-    public DateTime From { get; set; }
+    public DateOnly From { get; set; }
 
     /// <summary>When the job ended, after <see cref="From"/>; null while it is the person's current job.</summary>
-    public DateTime? To { get; set; }
+    public DateOnly? To { get; set; }
 
     [Required]
     [MaxLength(200)]

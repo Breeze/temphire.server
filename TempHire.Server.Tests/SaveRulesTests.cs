@@ -116,7 +116,7 @@ public sealed class SaveRulesTests : IDisposable
     public async Task AnImplausibleDateOfBirthIsRefused()
     {
         // Not in the future, and not further back than the longest documented life.
-        foreach (var dateOfBirth in new[] { DateTime.Today.AddDays(1), DateTime.Today.AddYears(-123).AddDays(-1) })
+        foreach (var dateOfBirth in new[] { SaveFixture.Today.AddDays(1), SaveFixture.Today.AddYears(-123).AddDays(-1) })
         {
             var resource = SaveFixture.Resource();
             resource.DateOfBirth = dateOfBirth;
@@ -131,7 +131,7 @@ public sealed class SaveRulesTests : IDisposable
         }
 
         var plausible = SaveFixture.Resource();
-        plausible.DateOfBirth = DateTime.Today.AddYears(-123);
+        plausible.DateOfBirth = SaveFixture.Today.AddYears(-123);
         await _db.SaveAsync(new SaveBundle()
             .Add(plausible).Add(SaveFixture.Address(plausible.Id)).Add(SaveFixture.Phone(plausible.Id))
             .Build());
@@ -233,7 +233,7 @@ public sealed class SaveRulesTests : IDisposable
     public async Task AJobEndsAfterItStartsOrNotAtAll()
     {
         var (resource, _, _) = _db.StoreValidResource();
-        var start = DateTime.Today.AddYears(-3);
+        var start = SaveFixture.Today.AddYears(-3);
 
         foreach (var end in new[] { start, start.AddDays(-1) })
         {
@@ -254,17 +254,17 @@ public sealed class SaveRulesTests : IDisposable
     public async Task AJobIsNotInTheFuture()
     {
         var (resource, _, _) = _db.StoreValidResource();
-        var tomorrow = DateTime.Today.AddDays(1);
+        var tomorrow = SaveFixture.Today.AddDays(1);
 
         Assert.Equal(
             [("PLAUSIBLE_WORK_START", "From"), ("WORK_END_NOT_IN_FUTURE", "To")],
             await ErrorsOf(new SaveBundle().Add(SaveFixture.Job(resource.Id, tomorrow, tomorrow.AddDays(1)))));
         Assert.Equal(
             [("WORK_END_NOT_IN_FUTURE", "To")],
-            await ErrorsOf(new SaveBundle().Add(SaveFixture.Job(resource.Id, DateTime.Today.AddYears(-1), tomorrow))));
+            await ErrorsOf(new SaveBundle().Add(SaveFixture.Job(resource.Id, SaveFixture.Today.AddYears(-1), tomorrow))));
 
         // Ending today is not in the future.
-        await _db.SaveAsync(new SaveBundle().Add(SaveFixture.Job(resource.Id, DateTime.Today.AddDays(-1), DateTime.Today)).Build());
+        await _db.SaveAsync(new SaveBundle().Add(SaveFixture.Job(resource.Id, SaveFixture.Today.AddDays(-1), SaveFixture.Today)).Build());
     }
 
     [Fact]
@@ -275,9 +275,9 @@ public sealed class SaveRulesTests : IDisposable
 
         Assert.Equal(
             [("PLAUSIBLE_WORK_START", "From")],
-            await ErrorsOf(new SaveBundle().Add(SaveFixture.Job(resource.Id, DateTime.Today.AddYears(-123).AddDays(-1), null))));
+            await ErrorsOf(new SaveBundle().Add(SaveFixture.Job(resource.Id, SaveFixture.Today.AddYears(-123).AddDays(-1), null))));
 
-        await _db.SaveAsync(new SaveBundle().Add(SaveFixture.Job(resource.Id, DateTime.Today.AddYears(-123), null)).Build());
+        await _db.SaveAsync(new SaveBundle().Add(SaveFixture.Job(resource.Id, SaveFixture.Today.AddYears(-123), null)).Build());
     }
 
     [Fact]
@@ -286,7 +286,7 @@ public sealed class SaveRulesTests : IDisposable
         var (resource, _, _) = _db.StoreValidResource();
         using (var db = _db.NewContext())
         {
-            db.StaffingResources.Single(r => r.Id == resource.Id).DateOfBirth = new DateTime(1990, 5, 15);
+            db.StaffingResources.Single(r => r.Id == resource.Id).DateOfBirth = new DateOnly(1990, 5, 15);
             db.SaveChanges();
         }
 
@@ -294,26 +294,26 @@ public sealed class SaveRulesTests : IDisposable
         // child.  Both rules report it, each on its own side.
         Assert.Equal(
             [("BORN_BEFORE_WORK_EXPERIENCE", "DateOfBirth"), ("WORK_EXPERIENCE_STARTS_AFTER_BIRTH", "From")],
-            await ErrorsOf(new SaveBundle().Add(SaveFixture.Job(resource.Id, new DateTime(1990, 5, 14), null))));
+            await ErrorsOf(new SaveBundle().Add(SaveFixture.Job(resource.Id, new DateOnly(1990, 5, 14), null))));
 
-        await _db.SaveAsync(new SaveBundle().Add(SaveFixture.Job(resource.Id, new DateTime(1990, 5, 15), null)).Build());
+        await _db.SaveAsync(new SaveBundle().Add(SaveFixture.Job(resource.Id, new DateOnly(1990, 5, 15), null)).Build());
     }
 
     [Fact]
     public async Task ADateOfBirthChangedOnItsOwnIsCheckedAgainstTheStoredJobs()
     {
         var (resource, _, _) = _db.StoreValidResource();
-        _db.Store(SaveFixture.Job(resource.Id, new DateTime(2010, 1, 1), new DateTime(2012, 1, 1)));
+        _db.Store(SaveFixture.Job(resource.Id, new DateOnly(2010, 1, 1), new DateOnly(2012, 1, 1)));
 
         // Only the resource is in the save; the job is in the database.
-        resource.DateOfBirth = new DateTime(2011, 1, 1);
+        resource.DateOfBirth = new DateOnly(2011, 1, 1);
         Assert.Equal(
             [("BORN_BEFORE_WORK_EXPERIENCE", "DateOfBirth")],
-            await ErrorsOf(new SaveBundle().Modify(resource, new { DateOfBirth = (DateTime?)null })));
+            await ErrorsOf(new SaveBundle().Modify(resource, new { DateOfBirth = (DateOnly?)null })));
 
-        resource.DateOfBirth = new DateTime(1988, 1, 1);
-        await _db.SaveAsync(new SaveBundle().Modify(resource, new { DateOfBirth = (DateTime?)null }).Build());
-        Assert.Equal(new DateTime(1988, 1, 1), _db.Load<StaffingResource>(resource.Id).DateOfBirth);
+        resource.DateOfBirth = new DateOnly(1988, 1, 1);
+        await _db.SaveAsync(new SaveBundle().Modify(resource, new { DateOfBirth = (DateOnly?)null }).Build());
+        Assert.Equal(new DateOnly(1988, 1, 1), _db.Load<StaffingResource>(resource.Id).DateOfBirth);
     }
 
     [Fact]
@@ -351,7 +351,7 @@ public sealed class SaveRulesTests : IDisposable
         var (resource, _, _) = _db.StoreValidResource();
         object entity = property == "Amount"
             ? SaveFixture.Rate(resource.Id, 1m)
-            : SaveFixture.Job(resource.Id, new DateTime(2020, 1, 1), null);
+            : SaveFixture.Job(resource.Id, new DateOnly(2020, 1, 1), null);
         var bundle = new SaveBundle().Add(entity).Build();
         var payload = (JObject)bundle["entities"]![0]!;
         payload.Remove(property); // Replacing it compares the values, which overflows for 1e30.

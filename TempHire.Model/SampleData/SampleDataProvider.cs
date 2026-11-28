@@ -122,7 +122,7 @@ public partial class SampleDataProvider
     /// seeded with them.  The sample data is generated into a context that never connects to a
     /// database, so a migration can give an existing database the same dates.
     /// </summary>
-    public static IReadOnlyList<(Guid Id, DateTime DateOfBirth, DateTime HireDate)> SampleDates() =>
+    public static IReadOnlyList<(Guid Id, DateOnly DateOfBirth, DateOnly HireDate)> SampleDates() =>
         [.. SampleEntities().OfType<StaffingResource>()
             .Select(r => (r.Id, r.DateOfBirth!.Value, r.HireDate!.Value))];
 
@@ -145,17 +145,17 @@ public partial class SampleDataProvider
     /// summaries: born about 22 years before the degree a summary names (Nancy Davolio's BA, 1970),
     /// or before the first job; hired a few weeks after the last job in their work history.
     /// </summary>
-    private static readonly Dictionary<string, (DateTime DateOfBirth, DateTime HireDate)> OriginalDates = new()
+    private static readonly Dictionary<string, (DateOnly DateOfBirth, DateOnly HireDate)> OriginalDates = new()
     {
-        ["Nancy Davolio"] = (new DateTime(1948, 12, 8), new DateTime(2011, 5, 2)),       // BA 1970
-        ["Andrew Fuller"] = (new DateTime(1952, 2, 19), new DateTime(2011, 10, 3)),      // BTS 1974
-        ["Janet Leverling"] = (new DateTime(1963, 8, 30), new DateTime(2010, 2, 1)),     // BS 1984
-        ["Margaret Peacock"] = (new DateTime(1937, 9, 19), new DateTime(2008, 6, 2)),    // BA 1958
-        ["Steven Buchanan"] = (new DateTime(1955, 3, 4), new DateTime(2002, 3, 4)),      // BSC 1976
-        ["Michael Suyama"] = (new DateTime(1961, 7, 2), new DateTime(2005, 12, 5)),      // MA 1983
-        ["Laura Callahan"] = (new DateTime(1966, 1, 9), new DateTime(2010, 2, 15)),      // first job 1989
-        ["Anne Dodsworth"] = (new DateTime(1966, 1, 27), new DateTime(2011, 7, 5)),      // first job 1989
-        ["Pearl Pindlegrass"] = (new DateTime(1964, 4, 12), new DateTime(1997, 8, 4)),   // first job 1989
+        ["Nancy Davolio"] = (new DateOnly(1948, 12, 8), new DateOnly(2011, 5, 2)),       // BA 1970
+        ["Andrew Fuller"] = (new DateOnly(1952, 2, 19), new DateOnly(2011, 10, 3)),      // BTS 1974
+        ["Janet Leverling"] = (new DateOnly(1963, 8, 30), new DateOnly(2010, 2, 1)),     // BS 1984
+        ["Margaret Peacock"] = (new DateOnly(1937, 9, 19), new DateOnly(2008, 6, 2)),    // BA 1958
+        ["Steven Buchanan"] = (new DateOnly(1955, 3, 4), new DateOnly(2002, 3, 4)),      // BSC 1976
+        ["Michael Suyama"] = (new DateOnly(1961, 7, 2), new DateOnly(2005, 12, 5)),      // MA 1983
+        ["Laura Callahan"] = (new DateOnly(1966, 1, 9), new DateOnly(2010, 2, 15)),      // first job 1989
+        ["Anne Dodsworth"] = (new DateOnly(1966, 1, 27), new DateOnly(2011, 7, 5)),      // first job 1989
+        ["Pearl Pindlegrass"] = (new DateOnly(1964, 4, 12), new DateOnly(1997, 8, 4)),   // first job 1989
     };
 
     /// <summary>
@@ -186,11 +186,11 @@ public partial class SampleDataProvider
 
             var random = new Random(BitConverter.ToInt32(resource.Id.ToByteArray(), 0));
             var jobs = work[resource.Id].ToList();
-            var firstJob = jobs.Count > 0 ? jobs.Min(w => w.From) : new DateTime(1995, 6, 1);
-            var lastJob = jobs.Count > 0 ? jobs.Max(w => w.To ?? w.From) : new DateTime(2011, 6, 1);
+            var firstJob = jobs.Count > 0 ? jobs.Min(w => w.From) : new DateOnly(1995, 6, 1);
+            var lastJob = jobs.Count > 0 ? jobs.Max(w => w.To ?? w.From) : new DateOnly(2011, 6, 1);
 
-            resource.DateOfBirth = firstJob.AddYears(-22 - random.Next(0, 4)).AddDays(-random.Next(0, 365)).Date;
-            resource.HireDate = lastJob.AddDays(random.Next(14, 120)).Date;
+            resource.DateOfBirth = firstJob.AddYears(-22 - random.Next(0, 4)).AddDays(-random.Next(0, 365));
+            resource.HireDate = lastJob.AddDays(random.Next(14, 120));
         }
     }
 
@@ -374,13 +374,13 @@ public partial class SampleDataProvider
                                         false));
         context.Add(NewPhone(r.Id, phoneTypes[0], "206", "555-9857", true));
         context.Add(NewRate(r.Id, rateTypes[0], 100));
-        context.Add(NewWork(r.Id, new DateTime(1989, 6, 22), new DateTime(1995, 8, 4), "Concord Catalogs",
+        context.Add(NewWork(r.Id, new DateOnly(1989, 6, 22), new DateOnly(1995, 8, 4), "Concord Catalogs",
                                      "Concord MA", "Sales Representative",
                                      "Tripled sales every three years.  Exceeded sales target every quarter."));
-        context.Add(NewWork(r.Id, new DateTime(1995, 8, 5), new DateTime(2000, 2, 14), "Cyberbiz",
+        context.Add(NewWork(r.Id, new DateOnly(1995, 8, 5), new DateOnly(2000, 2, 14), "Cyberbiz",
                                      "San Francisco CA", "Business Development Executive",
                                      "Targeted clients and found new business through all the sales avenues, including cold calling, email marketing, direct face to face meetings etc."));
-        context.Add(NewWork(r.Id, new DateTime(2000, 2, 14), new DateTime(2011, 3, 18), "IIBSIS Global",
+        context.Add(NewWork(r.Id, new DateOnly(2000, 2, 14), new DateOnly(2011, 3, 18), "IIBSIS Global",
                                      "New York NY", "Business Development Sales Executive",
                                      "Sold business intelligence to a wide variety of industry verticals including finance, consulting, accounting, manufacturing."));
         context.Add(NewSkill(r.Id, "Sales"));
@@ -393,13 +393,13 @@ public partial class SampleDataProvider
         context.Add(NewPhone(r.Id, phoneTypes[1], "206", "555-0123", false));
         context.Add(NewRate(r.Id, rateTypes[0], 180));
         context.Add(NewRate(r.Id, rateTypes[1], 1000));
-        context.Add(NewWork(r.Id, new DateTime(1992, 8, 22), new DateTime(1999, 8, 4), "Famous Footware",
+        context.Add(NewWork(r.Id, new DateOnly(1992, 8, 22), new DateOnly(1999, 8, 4), "Famous Footware",
                                      "Lightfoot PA", "Marketing Manager",
                                      "Launched 3 effective campaigns for new products."));
-        context.Add(NewWork(r.Id, new DateTime(1999, 8, 5), new DateTime(2002, 6, 1), "Logorific",
+        context.Add(NewWork(r.Id, new DateOnly(1999, 8, 5), new DateOnly(2002, 6, 1), "Logorific",
                                      "Grand Rapids, MI", "Sales & Marketing Account Executive",
                                      "Worked with local chambers of commerce and town halls to set up a distribution point for marketing materials."));
-        context.Add(NewWork(r.Id, new DateTime(2002, 6, 2), new DateTime(2011, 9, 5), "Start This",
+        context.Add(NewWork(r.Id, new DateOnly(2002, 6, 2), new DateOnly(2011, 9, 5), "Start This",
                                      "Palo Alto CA", "Head of Marketing",
                                      "Built and executed marketing and PR strategy from scratch, including positioning, brand identity, pricing and product definition."));
         context.Add(NewSkill(r.Id, "Sales"));
@@ -414,13 +414,13 @@ public partial class SampleDataProvider
         context.Add(NewPhone(r.Id, phoneTypes[1], "206", "555-3355", false));
         context.Add(NewRate(r.Id, rateTypes[0], 50));
         context.Add(NewRate(r.Id, rateTypes[1], 300));
-        context.Add(NewWork(r.Id, new DateTime(1992, 4, 1), new DateTime(1998, 3, 1), "Hobson Foods",
+        context.Add(NewWork(r.Id, new DateOnly(1992, 4, 1), new DateOnly(1998, 3, 1), "Hobson Foods",
                                      "Tacoma WA", "Junior Chemist",
                                      "Developed new food additives.  Was banned from employeed cafeteria."));
-        context.Add(NewWork(r.Id, new DateTime(1998, 3, 2), new DateTime(2005, 8, 4), "Pharmabiz",
+        context.Add(NewWork(r.Id, new DateOnly(1998, 3, 2), new DateOnly(2005, 8, 4), "Pharmabiz",
                                      "Wilmington NC", "Chemist",
                                      "Responsible for validation of analytical methods and testing in support of pharmaceutical product development."));
-        context.Add(NewWork(r.Id, new DateTime(2005, 8, 4), new DateTime(2009, 12, 21), "Colaca",
+        context.Add(NewWork(r.Id, new DateOnly(2005, 8, 4), new DateOnly(2009, 12, 21), "Colaca",
                                      "Point Comfort TX", "Senior Chemist",
                                      "Provided technical analytical support to the laboratory for day-to-day operations and long term technical advancement of the department."));
         context.Add(NewSkill(r.Id, "Sales"));
@@ -435,10 +435,10 @@ public partial class SampleDataProvider
         context.Add(NewPhone(r.Id, phoneTypes[1], "206", "555-5176", false));
         context.Add(NewRate(r.Id, rateTypes[0], 50));
         context.Add(NewRate(r.Id, rateTypes[1], 300));
-        context.Add(NewWork(r.Id, new DateTime(1993, 5, 3), new DateTime(1998, 3, 1), "Sylvan Software",
+        context.Add(NewWork(r.Id, new DateOnly(1993, 5, 3), new DateOnly(1998, 3, 1), "Sylvan Software",
                                      "Tacoma WA", "Developer",
                                      "Co-developed internal database system.  Put all data in a single table to conserve space."));
-        context.Add(NewWork(r.Id, new DateTime(1998, 3, 2), new DateTime(2008, 5, 5), "Big Man Industries",
+        context.Add(NewWork(r.Id, new DateOnly(1998, 3, 2), new DateOnly(2008, 5, 5), "Big Man Industries",
                                      "Champaign IL", "Developer", "Silverlight and web applications."));
         context.Add(NewSkill(r.Id, "C++"));
 
@@ -457,10 +457,10 @@ public partial class SampleDataProvider
         context.Add(NewRate(r.Id, rateTypes[1], 300));
         context.Add(NewRate(r.Id, rateTypes[2], 1500));
         context.Add(NewRate(r.Id, rateTypes[2], 6000));
-        context.Add(NewWork(r.Id, new DateTime(1989, 6, 22), new DateTime(1995, 8, 4), "AeroDef Sales",
+        context.Add(NewWork(r.Id, new DateOnly(1989, 6, 22), new DateOnly(1995, 8, 4), "AeroDef Sales",
                                      "Virginia Beach VA", "Vertical Sales Manager, Army East",
                                      "Developed business relationships with key decision makers at the Command, Division, Brigade, etc. levels."));
-        context.Add(NewWork(r.Id, new DateTime(1995, 8, 4), new DateTime(2002, 2, 6), "FireControl",
+        context.Add(NewWork(r.Id, new DateOnly(1995, 8, 4), new DateOnly(2002, 2, 6), "FireControl",
                                      "Tampa FL", "Residential Sales Manager",
                                      "Implemented new sales techniques to increase business in new territory"));
 
@@ -471,10 +471,10 @@ public partial class SampleDataProvider
                                         "60601", true));
         context.Add(NewPhone(r.Id, phoneTypes[0], "312", "555-7773", true));
         context.Add(NewPhone(r.Id, phoneTypes[1], "312", "555-0428", false));
-        context.Add(NewWork(r.Id, new DateTime(1989, 6, 22), new DateTime(1994, 1, 1), "Rainout",
+        context.Add(NewWork(r.Id, new DateOnly(1989, 6, 22), new DateOnly(1994, 1, 1), "Rainout",
                                      "Oakland CA", "CRM Analyst",
                                      "Responsible for all aspects of CRM business management and marketing development."));
-        context.Add(NewWork(r.Id, new DateTime(1995, 1, 2), new DateTime(2005, 10, 30), "Planatele",
+        context.Add(NewWork(r.Id, new DateOnly(1995, 1, 2), new DateOnly(2005, 10, 30), "Planatele",
                                      "Chicago IL", "Field Sales Account Manager",
                                      "Expanded account penetration by increasing share of total year over year spend."));
 
@@ -485,10 +485,10 @@ public partial class SampleDataProvider
                                         true));
         context.Add(NewPhone(r.Id, phoneTypes[0], "206", "555-1189", true));
         context.Add(NewPhone(r.Id, phoneTypes[1], "206", "555-2344", false));
-        context.Add(NewWork(r.Id, new DateTime(1989, 6, 22), new DateTime(1995, 8, 4), "Careste",
+        context.Add(NewWork(r.Id, new DateOnly(1989, 6, 22), new DateOnly(1995, 8, 4), "Careste",
                                      "Fort Lauderdale FL", "Sales Development Associate",
                                      "Soliciting accounts and contacting existing customers to promote sales."));
-        context.Add(NewWork(r.Id, new DateTime(2002, 2, 18), new DateTime(2009, 12, 24), "Silent Hill",
+        context.Add(NewWork(r.Id, new DateOnly(2002, 2, 18), new DateOnly(2009, 12, 24), "Silent Hill",
                                      "Atlanta GA", "Legal eagle",
                                      "Passion for innovation, creativity and continuous improvement."));
 
@@ -499,10 +499,10 @@ public partial class SampleDataProvider
                                         true));
         context.Add(NewPhone(r.Id, phoneTypes[0], "212", "555-4444", true));
         context.Add(NewPhone(r.Id, phoneTypes[1], "212", "555-0452", false));
-        context.Add(NewWork(r.Id, new DateTime(1989, 6, 22), new DateTime(1995, 8, 4), "TigerGate",
+        context.Add(NewWork(r.Id, new DateOnly(1989, 6, 22), new DateOnly(1995, 8, 4), "TigerGate",
                                      "Bellvue WA", "Editorial Program Manager",
                                      "Defined guidelines and policies for the landing page content selection and promotion."));
-        context.Add(NewWork(r.Id, new DateTime(1999, 3, 21), new DateTime(2011, 6, 1), "ProTrans",
+        context.Add(NewWork(r.Id, new DateOnly(1999, 3, 21), new DateOnly(2011, 6, 1), "ProTrans",
                                      "Coral Gables FL", "Linguistic Coder",
                                      "Liaison between the developers and the client. Helps communicate thoughts and ideas into values which are structured and analyzed."));
 
@@ -513,12 +513,12 @@ public partial class SampleDataProvider
                                         true));
         context.Add(NewPhone(r.Id, phoneTypes[0], "382", "293-2938", true));
         context.Add(NewPhone(r.Id, phoneTypes[1], "382", "555-2938", false));
-        context.Add(NewWork(r.Id, new DateTime(1989, 6, 22), new DateTime(1995, 8, 4),
+        context.Add(NewWork(r.Id, new DateOnly(1989, 6, 22), new DateOnly(1995, 8, 4),
                                      "Reynolds School District", "Grenville PA", "German Teacher",
                                      "Pennsylvania Foreign Language (German) Teacher Certification"));
-        context.Add(NewWork(r.Id, new DateTime(1996, 9, 1), new DateTime(1997, 6, 16), "Phillips Academy",
+        context.Add(NewWork(r.Id, new DateOnly(1996, 9, 1), new DateOnly(1997, 6, 16), "Phillips Academy",
                                      "Andover MA", "Visiting Scholar", "One-year teaching fellowship."));
-        context.Add(NewWork(r.Id, new DateTime(1989, 6, 22), new DateTime(1995, 8, 4), "TeachCo",
+        context.Add(NewWork(r.Id, new DateOnly(1989, 6, 22), new DateOnly(1995, 8, 4), "TeachCo",
                                      "New Rochelle NY", "Special Educator", "NYS Certified"));
     
     }
@@ -593,7 +593,7 @@ public partial class SampleDataProvider
         };
     }
 
-    private WorkExperienceItem NewWork(Guid resid, DateTime from, DateTime to, string company, string location,
+    private WorkExperienceItem NewWork(Guid resid, DateOnly from, DateOnly to, string company, string location,
                                        string title, string description)
     {
         return new WorkExperienceItem

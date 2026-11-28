@@ -34,7 +34,7 @@ public sealed class SampleDataTests
         // A positive control: the same check finds a broken row, so an empty list means something.
         // (A date of birth of tomorrow breaks "18 when hired" too.)
         var broken = entities.OfType<StaffingResource>().First();
-        broken.DateOfBirth = DateTime.Today.AddDays(1);
+        broken.DateOfBirth = SaveFixture.Today.AddDays(1);
         errors = await validation.ValidateEntitiesAsync(new ValidationEntityStore([.. entities]));
         Assert.Contains("PLAUSIBLE_DATE_OF_BIRTH", errors.Select(e => e.Id));
     }

@@ -174,6 +174,7 @@ real SQL and need no SQL Server:
 | `SaveRulesTests` | Saves through the real save pipeline: lookups are read-only, another company's rows can't be changed, the validation rules hold against the database as it will be after the save (deleting the last address alone, two users together), and errors name the property as the client knows it |
 | `ConcurrencyTests` | Optimistic concurrency: which entities carry a version, how a save increments it, and that changing or deleting a row someone else changed is a conflict that writes nothing |
 | `SampleDataTests` | All the sample data passes every rule the server checks on a save, with a positive control |
+| `DateOnlyTests` | Date of birth, hire date and a job's dates are calendar dates: `DateOnly` in the Breeze metadata, `"2005-08-04"` on the wire both ways, stored as that day |
 | `ResourceQueryTests` | The staffing resource queries return what the client asks for, and load related collections with one SQL query each (the client's load and Quinn's) |
 | `AuthorizationRulesTests` | Every controller action declares who may call it, and the save and Quinn's tools check the same roles as the policies |
 | `AddressUpdateToolsTests` | Changing an address through the MCP tools, with an MCP client over HTTP and a stand-in for the user: which address, completing the new one (with the house number and ZIP code Photon lacks), and the save only after the user confirms, through the save interceptor; another resource's or company's address, a change that breaks the rules, a reader, and an answer the tool never asked for change nothing |
@@ -944,6 +945,23 @@ and restart the server.
 
 A changed entity also changes the Breeze metadata, so each client regenerates its entity classes
 from it (`npm run model` in the client; see the client's README).
+
+### Dates
+
+A date of birth, a hire date and a job's From and To are calendar dates, not points in time:
+`DateOnly` in the entities, `date` columns, and `DateOnly` in the Breeze metadata.  The clients'
+Breeze (`DataType.DateOnly`) reads `"2005-08-04"` as that day at local midnight and sends a changed
+date back as `"2005-08-04"`, so a date shows as the day that was stored in every time zone.
+
+They used to be `DateTime` (`datetime2`).  Breeze's Json.NET settings write a `DateTime` with its
+time zone, and one read from SQL Server has none (`DateTimeKind.Unspecified`), so the client got
+`"2005-08-04T00:00:00"`.  Breeze reads a date without a time zone as UTC, and the browser shows UTC
+midnight as the evening before anywhere west of Greenwich: every seeded date was a day early.  A
+date a client saved came back right only because it had been stored as the client's local
+midnight in UTC (07:00 from Seattle).  The `DateOnlyDates` migration rounds such values to the
+nearest day before changing the columns to `date`.
+
+A property that is a point in time (`Created`, `Modified`) stays a `DateTime`, set in UTC.
 
 Earlier versions of this sample kept the users in a `TempHireSecurity` database.  Nothing uses it
 any more; drop it with `sqlcmd -S "(localdb)\MSSQLLocalDB" -Q "DROP DATABASE TempHireSecurity"` if
