@@ -953,10 +953,11 @@ A date of birth, a hire date and a job's From and To are calendar dates, not poi
 Breeze (`DataType.DateOnly`) reads `"2005-08-04"` as that day at local midnight and sends a changed
 date back as `"2005-08-04"`, so a date shows as the day that was stored in every time zone.
 
-They used to be `DateTime` (`datetime2`).  Breeze's Json.NET settings write a `DateTime` with its
-time zone, and one read from SQL Server has none (`DateTimeKind.Unspecified`), so the client got
-`"2005-08-04T00:00:00"`.  Breeze reads a date without a time zone as UTC, and the browser shows UTC
-midnight as the evening before anywhere west of Greenwich: every seeded date was a day early.  A
+They used to be `DateTime` (`datetime2`).  Breeze's Json.NET settings write a `DateTime` with
+seven decimals and its time zone (`yyyy-MM-ddTHH:mm:ss.fffffffK`), and one read from SQL Server has
+none (`DateTimeKind.Unspecified`), so the client got `"2005-08-04T00:00:00.0000000"`.  Breeze reads a
+value with fractional seconds and no time zone as UTC, and the browser shows UTC midnight as the
+evening before anywhere west of Greenwich: every seeded date was a day early.  A
 date a client saved came back right only because it had been stored as the client's local
 midnight in UTC (07:00 from Seattle).  The `DateOnlyDates` migration rounds such values to the
 nearest day before changing the columns to `date`.

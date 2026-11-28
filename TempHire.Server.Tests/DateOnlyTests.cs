@@ -9,8 +9,8 @@ namespace TempHire.Server.Tests;
 /// <summary>
 /// Date of birth, hire date and a job's From and To are calendar dates: <see cref="DateOnly"/>, a
 /// SQL <c>date</c>.  As <see cref="DateTime"/> they went to the client without a time zone
-/// ("2005-08-04T00:00:00"), which Breeze reads as UTC midnight, so every seeded date showed as the
-/// day before west of Greenwich.  As <c>DateOnly</c> in the metadata, Breeze's
+/// ("2005-08-04T00:00:00.0000000"), which Breeze reads as UTC midnight because of the fractional
+/// seconds, so every seeded date showed as the day before west of Greenwich.  As <c>DateOnly</c> in the metadata, Breeze's
 /// <c>DataType.DateOnly</c> reads "2005-08-04" as that day in the browser's time zone and sends a
 /// changed date back the same way.
 /// </summary>
