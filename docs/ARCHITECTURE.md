@@ -25,7 +25,7 @@ describes each part in detail, and the diagrams link to its sections in the text
 out: who uses it, and what it depends on outside itself.
 
 ```mermaid
-%%{init: {"c4": {"c4ShapeMargin": 110}}}%%
+%%{init: {"c4": {"c4ShapeMargin": 70, "diagramMarginX": 20}}}%%
 C4Context
   title TempHire - system context
 
@@ -43,8 +43,8 @@ C4Context
   Rel(temphire, model, "Asks, with the tools it may call", "HTTPS")
   Rel(temphire, photon, "Completes U.S. addresses", "HTTPS")
 
-  UpdateRelStyle(temphire, model, $offsetY="-50", $offsetX="-10")
-  UpdateRelStyle(temphire, photon, $offsetY="-50", $offsetX="-10")
+  UpdateRelStyle(temphire, model, $offsetY="-75")
+  UpdateRelStyle(temphire, photon, $offsetY="-75")
   UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
 ```
 
@@ -70,7 +70,7 @@ server, rather than through an outside identity provider (one can be added; see
 **For developers and operators**: what runs where, what talks to what, and over which protocol.
 
 ```mermaid
-%%{init: {"c4": {"c4ShapeMargin": 70}}}%%
+%%{init: {"c4": {"c4ShapeMargin": 60, "diagramMarginX": 20}}}%%
 C4Container
   title TempHire - containers
 
@@ -79,17 +79,16 @@ C4Container
   System_Boundary(temphire, "TempHire") {
     Container(angular, "Angular client", "Angular 22, Optimus UI, Breeze JS", "Single-page app in the browser: search, Resource Management, Quinn's chat pane, usage page")
     Container(react, "React client", "React 19, Mantine, Breeze JS", "The same app, converted to React")
+    %% An empty, invisible cell, so that no line runs through a box
+    Container(gap, "", "", "")
     ContainerDb(identity, "Identity database", "SQL Server (TempHireIdentity)", "Users, roles, OAuth clients, consents and tokens")
     Container(server, "TempHire server", "ASP.NET Core 10, Breeze .NET 8, EF Core 10, OpenIddict, MCP C# SDK", "Breeze API, sign-in and tokens, validation, Quinn and its MCP server at /mcp")
     ContainerDb(business, "Business database", "SQL Server (TempHire)", "Tenants, staffing resources and their children, lookups, Quinn's usage")
   }
 
-  Boundary(services, "External services") {
+  Boundary(outside, "External systems") {
     System_Ext(model, "Language model", "Claude or Ollama")
     System_Ext(photon, "Photon", "Geocoder")
-  }
-
-  Boundary(clients, "Other MCP clients") {
     System_Ext(mcpClient, "External MCP client", "e.g. Claude Code")
   }
 
@@ -103,7 +102,9 @@ C4Container
   Rel(server, model, "Chat with tool calls", "HTTPS")
   Rel(server, photon, "Address search", "HTTPS")
 
-  UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="2")
+  UpdateElementStyle(gap, $bgColor="transparent", $borderColor="transparent", $fontColor="transparent")
+  %% One boundary per row: with more, Mermaid splits the screen width between them
+  UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
 ```
 
 - **Two clients, one server.**  The Angular and React clients are the same application, built
@@ -132,27 +133,24 @@ authenticated, authorized, confined to its tenant and validated.  Quinn appears 
 component; [Quinn's architecture](QUINN-ARCHITECTURE.md) opens it up.
 
 ```mermaid
-%%{init: {"c4": {"c4ShapeMargin": 70}}}%%
+%%{init: {"c4": {"c4ShapeMargin": 60, "diagramMarginX": 20}}}%%
 C4Component
   title TempHire server - components
 
   ContainerDb(identity, "Identity database", "SQL Server", "Users, roles, OAuth clients, consents, tokens")
-  Container(spa, "Angular or React client", "Breeze JS", "Single-page app")
   System_Ext(mcpClient, "External MCP client", "e.g. Claude Code")
+  Container(spa, "Angular or React client", "Breeze JS", "Single-page app")
+  System_Ext(photon, "Photon", "Geocoder")
 
   Container_Boundary(server, "TempHire server") {
-    Component(oauth, "Authorization server", "ASP.NET Core Identity, OpenIddict", "Sign-in page, connect/authorize, token, register; TokenClaims puts roles and tenant_id in the token")
-    Component(authz, "Token and policy checks", "OpenIddict validation, AudienceCheck, TempHirePolicies", "A valid token for this resource, /api or /mcp; role policies; deny by default")
     Component(address, "Address suggestions", "AddressController, PhotonAddressSuggester", "api/address/suggest, editors only, cached")
+    Component(authz, "Token and policy checks", "OpenIddict validation, AudienceCheck, TempHirePolicies", "A valid token for this resource, /api or /mcp; role policies; deny by default")
+    Component(oauth, "Authorization server", "ASP.NET Core Identity, OpenIddict", "Sign-in page, connect/authorize, token, register; TokenClaims puts roles and tenant_id in the token")
     Component(breeze, "Breeze API", "ModelController, LookupsController, ResourceMgtController", "Metadata, lookups, queries within BreezeQueryLimits, SaveChanges")
     Component(quinn, "Quinn", "AgentController, QuinnAgent, MCP server at /mcp", "The AI assistant and its tools")
     Component(validation, "Validation", "IdeaBlade.Validation, ValidationController", "Rules from validation.metadata.json and data annotations; served to the clients")
     Component(dbctx, "Tenant-filtered data access", "TempHireDbContext, HttpCurrentTenant", "Global query filter on TenantId; stamps new rows; refuses writes to another tenant's rows")
     Component(save, "Save interceptor", "TempHirePersistenceManager, SaveValidationStore, PhoneNumberFormatter", "Editors only, entity types, audit columns, row version; validates the database as it will be after the save; writes phone numbers as (206) 555-1234")
-  }
-
-  Boundary(services, "External service") {
-    System_Ext(photon, "Photon", "Geocoder")
   }
 
   Boundary(data, "Business data") {
@@ -175,7 +173,9 @@ C4Component
   Rel(dbctx, business, "SQL", "EF Core")
   Rel(address, photon, "Search", "HTTPS")
 
-  UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="2")
+  UpdateRelStyle(oauth, identity, $offsetX="-110", $offsetY="-90")
+  %% One boundary per row: with more, Mermaid splits the screen width between them
+  UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
 ```
 
 Following one request through it:
@@ -230,3 +230,21 @@ user's role doesn't allow, but that is convenience, not security.
 The diagrams are Mermaid, in this file, so they change in the same pull request as the code.
 When a part is added or renamed - a controller, a database, an outside service, a tool - update
 the diagram it belongs to and the class names in its description.
+
+Mermaid lays a C4 diagram out by itself, so the order of the elements is the layout:
+
+- **Shapes fill rows** of `$c4ShapeInRow`, in the order they are declared: the ones outside any
+  boundary first, then each boundary below the one before (`$c4BoundaryInRow="1"`).  Relations are
+  drawn as near-straight lines, so a box between two connected boxes gets a line through it.
+  Declare connected boxes next to each other, and where a row needs an empty cell, use the
+  invisible `gap` element these diagrams already have (`UpdateElementStyle` with transparent
+  colours).
+- **Keep one boundary per row.**  Mermaid shares the viewer's screen width between the boundaries
+  in a row, so with two the same diagram falls to one column on a laptop, and its lines cross.
+  A boundary's first row also goes on counting from the last row of the boundary above, so fill
+  that row (with a `gap` if need be) when the next boundary should start with a full row.
+- **The margins** (`c4ShapeMargin` 60, `diagramMarginX` 20; 70 for the system context) keep three
+  shapes in a row on screens from 1024 pixels wide (1093 for the system context); wider margins
+  push that up.  The first relation is drawn straight, the others bend a little, and
+  `UpdateRelStyle` moves a label that lands on a box.
+- **Check the result** in GitHub's preview, at a normal and a narrow window, before merging.
