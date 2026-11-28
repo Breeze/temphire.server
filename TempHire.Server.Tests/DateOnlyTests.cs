@@ -32,6 +32,9 @@ public sealed class DateOnlyTests : IDisposable
             .Single(p => (string)p["nameOnServer"] == property);
 
         Assert.Equal("DateOnly", (string)dataProperty["dataType"]);
+        // Breeze leaves out the date validator a DateTime gets; the client needs it to catch a date
+        // that isn't one.
+        Assert.Contains("date", dataProperty["validators"]!.Select(v => (string)v["name"]));
     }
 
     [Fact]
