@@ -32,7 +32,7 @@ access token, so the MCP endpoint is the one security boundary between the model
 ### The agent side
 
 ```mermaid
-%%{init: {"c4": {"c4ShapeMargin": 70}}}%%
+%%{init: {"c4": {"c4ShapeMargin": 60, "diagramMarginX": 20}}}%%
 C4Component
   title Quinn - the agent side
 
@@ -43,9 +43,9 @@ C4Component
     Component(budgets, "Usage and budgets", "QuinnUsageStore, QuinnQuotaRule", "Dollar budgets per user and per company, per day, week and month, per model")
     Component(agentApi, "Agent API", "AgentController, UsageController", "api/agent/info, chat (NDJSON stream), answer; api/usage")
     Component(questions, "Waiting questions", "QuinnQuestions, in memory", "A tool's question until its user answers, up to 10 minutes")
-    Component(mcp, "MCP server at /mcp", "MCP C# SDK", "Quinn's tools: see the MCP side")
-    Component(agent, "QuinnAgent", "Microsoft.Extensions.AI, MCP C# SDK client", "System prompt (QuinnPersona); MCP client with the user's token; streams text, people, questions, saves")
     Component(chat, "Chat client", "ChatClientFactory: IChatClient with function invocation", "Claude, with prompt caching, or Ollama; at most Agent:MaxToolCalls rounds")
+    Component(agent, "QuinnAgent", "Microsoft.Extensions.AI, MCP C# SDK client", "System prompt (QuinnPersona); MCP client with the user's token; streams text, people, questions, saves")
+    Component(mcp, "MCP server at /mcp", "MCP C# SDK", "Quinn's tools: see the MCP side")
   }
 
   Boundary(services, "External service") {
@@ -62,7 +62,9 @@ C4Component
   Rel(chat, model, "Chat with tool calls", "HTTPS")
   Rel(budgets, business, "Usage rows", "EF Core")
 
-  UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="2")
+  UpdateRelStyle(spa, agentApi, $offsetY="50")
+  %% One boundary per row: with more, Mermaid splits the screen width between them
+  UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
 ```
 
 - **The client keeps the conversation**, sends it whole with each question to
@@ -86,31 +88,31 @@ C4Component
 ### The MCP side
 
 ```mermaid
-%%{init: {"c4": {"c4ShapeMargin": 70}}}%%
+%%{init: {"c4": {"c4ShapeMargin": 60, "diagramMarginX": 20}}}%%
 C4Component
   title Quinn - the MCP side
 
   Component(agent, "QuinnAgent", "MCP client", "With the signed-in user's token")
   System_Ext(mcpClient, "External MCP client", "e.g. Claude Code, with a token for /mcp only")
+  System_Ext(photon, "Photon", "Geocoder")
 
   Container_Boundary(server, "TempHire server") {
     Component(tokens, "Token checks", "OpenIddict validation, AudienceCheck", "A valid token issued for /mcp, else 401 pointing at the resource metadata")
     Component(mcp, "MCP server at /mcp", "MCP C# SDK, streamable HTTP, stateless", "McpAccessRules: Editor or Reader to call tools; update tools listed and callable for editors only")
     Component(write, "Address update tools", "AddressUpdateTools, McpUserInput", "choose_address_to_update, complete_address, update_staffing_resource_address; the user picks and confirms by elicitation")
-    Component(writePhone, "Phone number update tools", "PhoneNumberUpdateTools, PhoneNumberFormatter", "format_phone_number, choose_phone_number_to_update, update_staffing_resource_phone_number; the new number checked with the phone number rules and written as (206) 555-1234 first")
     Component(read, "Read tools", "StaffingTools, EF Core LINQ", "search_staffing_resources, get_staffing_resource, list_skills, rate_statistics, count_by_location, search_work_history")
-    Component(dbctx, "Tenant-filtered data access", "TempHireDbContext", "Global query filter on the token's tenant")
+    Component(writePhone, "Phone number update tools", "PhoneNumberUpdateTools, PhoneNumberFormatter", "format_phone_number, choose_phone_number_to_update, update_staffing_resource_phone_number; the new number checked with the phone number rules and written as (206) 555-1234 first")
     Component(save, "Save interceptor", "TempHirePersistenceManager", "Editor check, audit, row version, validation, as for any client save; phone numbers as (206) 555-1234")
-  }
-
-  Boundary(services, "External service") {
-    System_Ext(photon, "Photon", "Geocoder")
+    %% An empty, invisible cell, so that no line runs through a box
+    Component(gap, "", "", "")
+    Component(dbctx, "Tenant-filtered data access", "TempHireDbContext", "Global query filter on the token's tenant")
   }
 
   Boundary(data, "Business data") {
     ContainerDb(business, "Business database", "SQL Server")
   }
 
+  Rel(write, dbctx, "Reads the address")
   Rel(agent, tokens, "MCP requests", "HTTP, bearer token")
   Rel(mcpClient, tokens, "MCP requests", "HTTP, bearer token")
   Rel(tokens, mcp, "Authenticated user")
@@ -118,7 +120,6 @@ C4Component
   Rel(mcp, writePhone, "Editors")
   Rel(mcp, read, "Readers and editors")
   Rel(read, dbctx, "LINQ queries")
-  Rel(write, dbctx, "Reads the address")
   Rel(write, save, "Saves after the user confirms", "Breeze save bundle")
   Rel(writePhone, dbctx, "Reads the phone number")
   Rel(writePhone, save, "Saves after the user confirms", "Breeze save bundle")
@@ -126,8 +127,11 @@ C4Component
   Rel(write, photon, "Completes the new address", "HTTPS")
   Rel(dbctx, business, "SQL", "EF Core")
 
-  UpdateRelStyle(write, photon, $offsetY="-30")
-  UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="2")
+  UpdateRelStyle(write, dbctx, $offsetY="50")
+  UpdateRelStyle(writePhone, save, $offsetY="-95")
+  UpdateElementStyle(gap, $bgColor="transparent", $borderColor="transparent", $fontColor="transparent")
+  %% One boundary per row: with more, Mermaid splits the screen width between them
+  UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
 ```
 
 - **One endpoint for every MCP client.**  `/mcp` is mapped with `RequireAuthorization()` and
