@@ -346,14 +346,8 @@ builder.Services.AddScoped<QuinnUsageStore>();
 // ---------------------------------------------------------------------------------------------
 // Address completion - see AddressController.  Photon, per the AddressSuggestions section.
 // ---------------------------------------------------------------------------------------------
-builder.Services.Configure<AddressSuggestionOptions>(builder.Configuration.GetSection(AddressSuggestionOptions.SectionName));
-builder.Services.AddMemoryCache();
-builder.Services.AddHttpClient<PhotonAddressSuggester>((services, http) =>
-{
-    http.BaseAddress = new Uri(services.GetRequiredService<IOptions<AddressSuggestionOptions>>().Value.BaseUrl);
-    // The public server asks clients to say who they are.
-    http.DefaultRequestHeaders.UserAgent.ParseAdd("TempHire/1.0 (address suggestions)");
-});
+// The options, the answers' cache, and the HTTP client with its timeout and circuit breaker.
+builder.Services.AddPhotonAddressSuggestions(builder.Configuration);
 
 // ---------------------------------------------------------------------------------------------
 // CORS - the client's dev server runs on a different origin (localhost:4200 for Angular)

@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -42,7 +41,6 @@ public abstract class EditingToolsTestHost : IAsyncLifetime
 {
     protected readonly SaveFixture _db = new();
     protected readonly FakePhoton _photon = new();
-    protected readonly MemoryCache _cache = new(new MemoryCacheOptions());
     protected WebApplication _app;
 
     /// <summary>The questions the user was asked, in order.</summary>
@@ -60,11 +58,8 @@ public abstract class EditingToolsTestHost : IAsyncLifetime
         builder.Services.AddScoped(_ => _db.NewContext());
         var metadata = new ValidationMetadataFile(Path.Combine(AppContext.BaseDirectory, "validation.metadata.json"));
         builder.Services.AddIdeaBladeValidation(v => v.AddMetadataJson(metadata.Json).AddDataAnnotations("breeze"));
-        builder.Services.AddSingleton(new PhotonAddressSuggester(
-            new HttpClient(_photon) { BaseAddress = new Uri("https://photon.test/") },
-            _cache,
-            Options.Create(new AddressSuggestionOptions()),
-            NullLogger<PhotonAddressSuggester>.Instance));
+        // The address suggestions as the app sets them up, with Photon's stand-in underneath.
+        builder.Services.AddPhotonAddressSuggestions(builder.Configuration).ConfigurePrimaryHttpMessageHandler(() => _photon);
         builder.Services.AddDataProtection();
         builder.Services.AddAuthentication(SignedInAs.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, SignedInAs>(SignedInAs.SchemeName, null);
@@ -88,7 +83,6 @@ public abstract class EditingToolsTestHost : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _app.DisposeAsync();
-        _cache.Dispose();
         _db.Dispose();
     }
 

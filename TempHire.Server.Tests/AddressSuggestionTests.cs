@@ -1,7 +1,6 @@
 using System.Net;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using TempHire.Server.Addresses;
 using TempHire.Server.Controllers;
 using Xunit;
@@ -11,19 +10,20 @@ namespace TempHire.Server.Tests;
 /// <summary>
 /// Address completion: what is taken from Photon's answer, when Photon is asked at all, and how the
 /// suggestions reach the client.  Photon itself is a stand-in here, answering with a recorded
-/// shape of its <c>FeatureCollection</c>.
+/// shape of its <c>FeatureCollection</c>; the services around it - the cache, the HTTP client with
+/// its timeout and circuit breaker - are set up as in the app (<c>AddPhotonAddressSuggestions</c>).
 /// </summary>
 public sealed class AddressSuggestionTests : IDisposable
 {
     private readonly SaveFixture _db = new();
     private readonly FakePhoton _photon = new();
 
-    // One cache per test, shared by the suggesters a test makes, as the app shares one.
-    private readonly MemoryCache _cache = new(new MemoryCacheOptions());
+    // One set of services per test, so one cache and one circuit breaker, as the app has one.
+    private ServiceProvider _services;
 
     public void Dispose()
     {
-        _cache.Dispose();
+        _services?.Dispose();
         _db.Dispose();
     }
 
@@ -91,6 +91,66 @@ public sealed class AddressSuggestionTests : IDisposable
         Assert.Empty(await suggester.SuggestAsync("908 Capital", CancellationToken.None));
 
         Assert.Equal(2, _photon.Requests.Count);
+    }
+
+    /// <summary>
+    /// Keystrokes that arrive together - several users typing the same thing - share Photon's
+    /// request while it is under way, rather than each asking it.
+    /// </summary>
+    [Fact]
+    public async Task The_same_text_asked_together_asks_Photon_once()
+    {
+        _photon.Answer = Photon(("908", "Capital Boulevard", "Raleigh", "North Carolina", "27603"));
+        _photon.Gate = new TaskCompletionSource();
+        var suggester = NewSuggester();
+
+        var first = suggester.SuggestAsync("908 Capital", CancellationToken.None);
+        var second = suggester.SuggestAsync("908 capital", CancellationToken.None);
+        await Task.Delay(100);
+        _photon.Gate.SetResult();
+
+        Assert.Equal(await first, await second);
+        Assert.Single(await first);
+        Assert.Single(_photon.Requests);
+    }
+
+    /// <summary>A Photon slower than the timeout gives no suggestions, and that isn't cached.</summary>
+    [Fact]
+    public async Task A_slow_Photon_gives_no_suggestions_after_the_timeout()
+    {
+        _photon.Delay = TimeSpan.FromSeconds(5);
+        var suggester = NewSuggester(new() { ["AddressSuggestions:Timeout"] = "00:00:00.2" });
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+
+        Assert.Empty(await suggester.SuggestAsync("908 Capital", CancellationToken.None));
+        Assert.True(timer.Elapsed < TimeSpan.FromSeconds(2), $"Took {timer.Elapsed}.");
+
+        _photon.Delay = TimeSpan.Zero;
+        await suggester.SuggestAsync("908 Capital", CancellationToken.None);
+        Assert.Equal(2, _photon.Requests.Count);
+    }
+
+    /// <summary>
+    /// Once most recent requests have failed, Photon isn't asked for a while: the circuit breaker
+    /// answers at once with no suggestions, rather than every keystroke waiting on a server that
+    /// is down.
+    /// </summary>
+    [Fact]
+    public async Task A_failing_Photon_is_not_asked_for_a_while()
+    {
+        _photon.Status = HttpStatusCode.ServiceUnavailable;
+        var suggester = NewSuggester();
+
+        // Five different texts: failures aren't cached, but each asks once.
+        foreach (var text in new[] { "908 Capital", "909 Capital", "910 Capital", "911 Capital", "912 Capital" })
+        {
+            Assert.Empty(await suggester.SuggestAsync(text, CancellationToken.None));
+        }
+        Assert.Equal(5, _photon.Requests.Count);
+
+        _photon.Status = HttpStatusCode.OK;
+        Assert.Empty(await suggester.SuggestAsync("913 Capital", CancellationToken.None));
+        Assert.Equal(5, _photon.Requests.Count);
     }
 
     /// <summary>
@@ -249,11 +309,22 @@ public sealed class AddressSuggestionTests : IDisposable
         Assert.Equal("1600 Capitol Way, Olympia, WA 98501", olympia.Label);
     }
 
-    private PhotonAddressSuggester NewSuggester() => new(
-        new HttpClient(_photon) { BaseAddress = new Uri("https://photon.test/") },
-        _cache,
-        Options.Create(new AddressSuggestionOptions()),
-        NullLogger<PhotonAddressSuggester>.Instance);
+    /// <summary>
+    /// A suggester from the test's services, set up as in the app with Photon's stand-in
+    /// underneath; <paramref name="settings"/> are configuration values, the first call's count.
+    /// </summary>
+    private PhotonAddressSuggester NewSuggester(Dictionary<string, string> settings = null)
+    {
+        if (_services is null)
+        {
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings ?? []).Build();
+            var services = new ServiceCollection().AddLogging();
+            services.AddPhotonAddressSuggestions(configuration).ConfigurePrimaryHttpMessageHandler(() => _photon);
+            _services = services.BuildServiceProvider();
+        }
+
+        return _services.GetRequiredService<PhotonAddressSuggester>();
+    }
 
     /// <summary>A Photon answer of U.S. houses (with a number) and streets (without one).</summary>
     private static string Photon(params (string Number, string Street, string City, string State, string Zip)[] places) =>
@@ -276,19 +347,36 @@ public sealed class AddressSuggestionTests : IDisposable
             })
         });
 
-    /// <summary>Photon, as far as these tests need it: records each request and gives one answer.</summary>
+    /// <summary>
+    /// Photon, as far as these tests need it: records each request and gives one answer, after
+    /// <see cref="Delay"/> and once <see cref="Gate"/> is open.
+    /// </summary>
     private sealed class FakePhoton : HttpMessageHandler
     {
         public string Answer { get; set; } = """{"type":"FeatureCollection","features":[]}""";
 
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
 
+        public TimeSpan Delay { get; set; } = TimeSpan.Zero;
+
+        public TaskCompletionSource Gate { get; set; }
+
         public List<string> Requests { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Requests.Add(request.RequestUri!.AbsoluteUri);
-            return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent(Answer) });
+            lock (Requests)
+            {
+                Requests.Add(request.RequestUri!.AbsoluteUri);
+            }
+
+            if (Gate is not null)
+            {
+                await Gate.Task.WaitAsync(cancellationToken);
+            }
+
+            await Task.Delay(Delay, cancellationToken);
+            return new HttpResponseMessage(Status) { Content = new StringContent(Answer) };
         }
     }
 }
