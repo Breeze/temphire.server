@@ -29,4 +29,13 @@ public class AddressSuggestionOptions
 
     /// <summary>How long an answer is reused for the same text, which keeps the public server's load down.</summary>
     public TimeSpan CacheDuration { get; set; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// How many requests within 30 seconds the circuit breaker needs to see before it may stop
+    /// asking Photon, which it does when at least half of them failed.
+    /// </summary>
+    public int CircuitBreakerMinimumRequests { get; set; } = 5;
+
+    /// <summary>How long Photon isn't asked once the circuit breaker has stopped asking it.</summary>
+    public TimeSpan CircuitBreakerBreakDuration { get; set; } = TimeSpan.FromSeconds(30);
 }

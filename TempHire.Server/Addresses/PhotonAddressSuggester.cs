@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Options;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 
 namespace TempHire.Server.Addresses;
 
@@ -24,9 +26,12 @@ public sealed record PhotonAddress(string Address1, string City, string State, s
 /// </summary>
 /// <remarks>
 /// <para>
-/// Answers are cached per text for <see cref="AddressSuggestionOptions.CacheDuration"/>, so the
-/// same keystrokes from several users ask Photon once.  A failure - a timeout, an error status,
-/// an answer that isn't Photon's - is logged and gives no suggestions: the user goes on typing.
+/// Answers are cached per text for <see cref="AddressSuggestionOptions.CacheDuration"/> in a
+/// <see cref="HybridCache"/>, so the same keystrokes from several users ask Photon once - also
+/// when they arrive together, since the cache lets them share the request in flight.  A failure -
+/// a timeout, an error status, an answer that isn't Photon's - is logged, isn't cached, and gives
+/// no suggestions: the user goes on typing.  The timeout and the circuit breaker that stops asking
+/// a Photon that is down are the HTTP client's resilience pipeline (<see cref="AddressSuggestionsSetup"/>).
 /// </para>
 /// <para>
 /// OpenStreetMap's U.S. house numbers have gaps, so some addresses only come back as a street, and
@@ -37,7 +42,7 @@ public sealed record PhotonAddress(string Address1, string City, string State, s
 /// </remarks>
 public sealed partial class PhotonAddressSuggester(
     HttpClient http,
-    IMemoryCache cache,
+    HybridCache cache,
     IOptions<AddressSuggestionOptions> options,
     ILogger<PhotonAddressSuggester> logger)
 {
@@ -61,16 +66,19 @@ public sealed partial class PhotonAddressSuggester(
         }
 
         // Photon's own answer is what's cached; the gaps are filled per request, from the text as typed.
-        var key = (nameof(PhotonAddressSuggester), query.ToLowerInvariant());
-        if (!cache.TryGetValue(key, out IReadOnlyList<PhotonAddress> suggestions))
+        // A failure throws out of the factory, so it isn't cached: the next keystroke asks again.
+        IReadOnlyList<PhotonAddress> suggestions;
+        try
         {
-            suggestions = await AskPhotonAsync(query, cancellationToken);
-            if (suggestions is null)
-            {
-                return [];
-            }
-
-            cache.Set(key, suggestions, _options.CacheDuration);
+            suggestions = await cache.GetOrCreateAsync(
+                $"photon:{query.ToLowerInvariant()}",
+                async token => await AskPhotonAsync(query, token) ?? throw new NoAnswerException(),
+                new HybridCacheEntryOptions { Expiration = _options.CacheDuration, LocalCacheExpiration = _options.CacheDuration },
+                cancellationToken: cancellationToken);
+        }
+        catch (NoAnswerException)
+        {
+            return [];
         }
 
         return FillFromTyped(query, suggestions);
@@ -127,23 +135,28 @@ public sealed partial class PhotonAddressSuggester(
 
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(_options.Timeout);
-
-            using var response = await http.GetAsync(url, timeout.Token);
+            // The request's timeout is the resilience pipeline's (AddressSuggestionsSetup), which also
+            // covers reading the answer: the response is buffered before it gets here.
+            using var response = await http.GetAsync(url, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogWarning("Photon answered {Status} for an address suggestion.", (int)response.StatusCode);
                 return null;
             }
 
-            await using var body = await response.Content.ReadAsStreamAsync(timeout.Token);
-            using var json = await JsonDocument.ParseAsync(body, cancellationToken: timeout.Token);
+            await using var body = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var json = await JsonDocument.ParseAsync(body, cancellationToken: cancellationToken);
             return Read(json.RootElement);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (TimeoutRejectedException)
         {
             logger.LogWarning("Photon took longer than {Timeout} for an address suggestion.", _options.Timeout);
+            return null;
+        }
+        catch (BrokenCircuitException)
+        {
+            // Photon failed often enough lately that it isn't being asked for a while.
+            logger.LogDebug("Address suggestions are paused: Photon has been failing.");
             return null;
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException or KeyNotFoundException)
@@ -152,6 +165,9 @@ public sealed partial class PhotonAddressSuggester(
             return null;
         }
     }
+
+    /// <summary>No answer from Photon: thrown out of the cache's factory, so that nothing is cached.</summary>
+    private sealed class NoAnswerException : Exception;
 
     /// <summary>The U.S. addresses in a Photon <c>FeatureCollection</c>, distinct, in Photon's order.</summary>
     internal IReadOnlyList<PhotonAddress> Read(JsonElement featureCollection)

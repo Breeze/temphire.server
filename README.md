@@ -178,6 +178,7 @@ real SQL and need no SQL Server:
 | `DateOnlyTests` | Date of birth, hire date and a job's dates are calendar dates: `DateOnly` in the Breeze metadata, `"2005-08-04"` on the wire both ways, stored as that day |
 | `ResourceQueryTests` | The staffing resource queries return what the client asks for, and load related collections with one SQL query each (the client's load and Quinn's) |
 | `AuthorizationRulesTests` | Every controller action declares who may call it, and the save and Quinn's tools check the same roles as the policies |
+| `AddressSuggestionTests` | Address completion, with a stand-in for Photon under the app's own setup: what is taken from Photon's answer, the gaps filled from the typed text, the cache (the same text asks Photon once, also when asked at the same moment; a failure isn't cached), the timeout and the circuit breaker, and the endpoint's states and labels |
 | `AddressUpdateToolsTests` | Changing an address through the MCP tools, with an MCP client over HTTP and a stand-in for the user: which address, completing the new one (with the house number and ZIP code Photon lacks), and the save only after the user confirms, through the save interceptor; another resource's or company's address, a change that breaks the rules, a reader, and an answer the tool never asked for change nothing |
 | `PhoneNumberUpdateToolsTests` | Changing a phone number through the MCP tools, the same way: checking and formatting the new number with the phone number rules, which phone number (never asked for an invalid number), and the save only after the user confirms; an invalid number (not formatted into a valid one), another resource's or company's phone number, and a reader change nothing |
 | `ToolResultChangesTests` | What the tools of an answer saved, read from their results for the client to refresh and to keep with the answer, and only what a result reports under `changed` |
@@ -929,9 +930,16 @@ Photon's state names to TempHire's states.
   Its maintainers welcome use within a reasonable limit and call it a demo and test service with
   no availability guarantee, which suits TempHire.  For more than that, run Photon yourself
   (GraphHopper publishes weekly data dumps) and point `BaseUrl` at it, or use a keyed service.
-- **Gentle on the public server.**  The server asks only for text of three characters or more,
-  caches each answer for ten minutes, and gives up after three seconds; the clients wait for a
-  pause in the typing.  A failure gives no suggestions, and the user goes on typing.
+- **Gentle on the public server.**  The server asks only for text of three characters or more
+  and caches each answer for ten minutes, in a `HybridCache`, so several users typing the same
+  thing at the same moment share one request; the clients wait for a pause in the typing.  A
+  failure gives no suggestions and isn't cached, and the user goes on typing.
+- **When Photon is slow or down** (`AddressSuggestionsSetup`, on Microsoft.Extensions.Http.Resilience):
+  a request gives up after three seconds (`AddressSuggestions:Timeout`), and once at least half of
+  five or more requests within 30 seconds have failed, a circuit breaker stops asking Photon for 30
+  seconds (`CircuitBreakerMinimumRequests`, `CircuitBreakerBreakDuration`), so the suggestions stop
+  at once instead of every keystroke waiting out the timeout.  No retries: a late suggestion is of
+  no use, the next keystroke asks again.
 - **OpenStreetMap's coverage.**  Its U.S. house numbers have gaps, so some addresses come back as a
   street only, or without a ZIP code.  The server fills those gaps from what the user typed
   (`PhotonAddressSuggester`): a street gets the house number at the start of the text, and an
