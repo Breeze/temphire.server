@@ -6,11 +6,16 @@
 <h1>Allow access?</h1>
 
 <div class="consent">
-    <p><strong>@Model.ApplicationName</strong> wants to read <strong>@Model.CompanyName</strong>'s staffing data as you, <strong>@Model.UserName</strong>:</p>
+    <p><strong>@Model.ApplicationName</strong> wants to use <strong>@Model.CompanyName</strong>'s staffing data as you, <strong>@Model.UserName</strong>, through TempHire's MCP tools:</p>
+    @* The same for every role: the approval is remembered, so it still holds after a role change. *@
     <ul>
-        <li>staffing resources, with their addresses, phone numbers, rates, skills and work history;</li>
-        <li>read only, through TempHire's MCP tools, and only what your role lets you see.</li>
+        <li>an editor or a reader can look up staffing resources, with their addresses, phone numbers, rates, skills and work history;</li>
+        <li>an editor can also change an existing address or phone number, and nothing else.</li>
     </ul>
+    <p>
+        It can do only what your role allows, now and if your role changes.  Before a change is saved,
+        TempHire has the application ask you to confirm it.
+    </p>
     <p>
         The approval goes to <span class="host">@Model.RedirectHost</span>.
         Allow only if you started this from an application you trust.
