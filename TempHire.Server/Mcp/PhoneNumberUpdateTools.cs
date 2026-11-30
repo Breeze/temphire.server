@@ -196,7 +196,7 @@ public class PhoneNumberUpdateTools(
 
         if (await ResourceAsync(_db, staffingResourceId, cancellationToken) is not { } resource)
         {
-            return new { chosen = false, message = "No staffing resource with that id was found. Nothing was changed." };
+            return new { chosen = false, message = UnknownResource };
         }
 
         var phoneNumbers = await PhoneNumbersOf(resource.Id).ToListAsync(cancellationToken);
@@ -282,7 +282,7 @@ public class PhoneNumberUpdateTools(
 
         if (await ResourceAsync(_db, change.StaffingResourceId, cancellationToken) is not { } resource)
         {
-            return new { updated = false, message = "No staffing resource with that id was found. Nothing was changed." };
+            return new { updated = false, message = UnknownResource };
         }
 
         // The phone number, by its id alone, then checked: one of another resource is refused rather

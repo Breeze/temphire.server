@@ -115,6 +115,28 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
         Assert.Contains("No staffing resource", result.GetProperty("message").GetString());
     }
 
+    /// <summary>A model that made up the id is told to look the person up, not that they don't exist.</summary>
+    [Theory]
+    [InlineData("choose_address_to_update")]
+    [InlineData("update_staffing_resource_address")]
+    public async Task An_unknown_resource_id_says_how_to_go_on(string tool)
+    {
+        var (_, address, _) = _db.StoreValidResource();
+
+        object arguments = tool == "choose_address_to_update"
+            ? new { staffingResourceId = Guid.NewGuid() }
+            : new
+            {
+                staffingResourceId = Guid.NewGuid(), addressId = address.Id,
+                address1 = "500 Pine St", city = "Seattle", state = "WA", zipcode = "98101"
+            };
+        var result = await CallAsync(tool, arguments);
+
+        Assert.Contains("search_staffing_resources", result.GetProperty("message").GetString());
+        Assert.Empty(_asked);
+        Assert.Equal("1 Main St", _db.Load<Address>(address.Id).Address1);
+    }
+
     // ------------------------------------------------------------------------------------------
     // Step 2: complete the new address
     // ------------------------------------------------------------------------------------------
