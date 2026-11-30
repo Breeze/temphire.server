@@ -2,6 +2,7 @@ using Anthropic;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Options;
 using OllamaSharp;
+using OllamaSharp.Models;
 
 namespace TempHire.Server.Agent;
 
@@ -35,7 +36,7 @@ public class ChatClientFactory : IDisposable
 
     /// <summary>
     /// The options for one question: the tools, and with Claude, prompt caching for the
-    /// conversation.
+    /// conversation, or with Ollama, the context window (<see cref="OllamaOptions.ContextLength"/>).
     ///
     /// <para>
     /// A question is several model calls - one per round of the tool loop - and each sends
@@ -44,7 +45,7 @@ public class ChatClientFactory : IDisposable
     /// <c>cache_control</c>) caches up to the end of each request, so the next round, and the next
     /// question within a few minutes, read all of that from the cache and pay full price only for
     /// what is new.  The breakpoint on the system prompt (<see cref="QuinnAgent"/>) is the second,
-    /// fixed read point.  Ollama runs locally and has no such cache, so it gets the tools only.
+    /// fixed read point.  Ollama runs locally and has no such cache to set up.
     /// </para>
     /// </summary>
     public ChatOptions OptionsFor(IList<AITool> tools)
@@ -62,6 +63,10 @@ public class ChatClientFactory : IDisposable
                 Messages = [],
                 CacheControl = new Anthropic.Models.Messages.CacheControlEphemeral()
             };
+        }
+        else
+        {
+            options.AddOllamaOption(OllamaOption.NumCtx, _options.Ollama.ContextLength);
         }
 
         return options;
