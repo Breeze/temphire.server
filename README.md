@@ -261,6 +261,14 @@ Tacoma*).  Nothing else can change: no new address, no other property, no other 
 an existing phone number, which works the same way (see
 [Changing a phone number through Quinn](#changing-a-phone-number-through-quinn)).
 
+Quinn needs the person and the new address, and asks for whichever is missing.  The system prompt
+then has it make all the tool calls in one answer, so the pane's questions come after the user has
+given both: the conversation comes back without earlier answers' tool calls, so the ids they
+returned are gone by the next message.  It also tells Quinn to leave the choices and the
+confirmation to the tools, rather than ask in its own text.  A tool given an unknown person id
+says to look the person up by name and go on, rather than only that nobody was found (the phone
+number tools do the same).
+
 1. **Which address.**  `choose_address_to_update` takes the person and the address type, if the
    user named one.  If they named none and the person has several addresses, or named one the
    person doesn't have, the chat pane shows the addresses as radio buttons, with OK and Cancel.

@@ -143,7 +143,7 @@ public class AddressUpdateTools(
 
         if (await ResourceAsync(_db, staffingResourceId, cancellationToken) is not { } resource)
         {
-            return new { chosen = false, message = "No staffing resource with that id was found. Nothing was changed." };
+            return new { chosen = false, message = UnknownResource };
         }
 
         var addresses = await AddressesOf(resource.Id).ToListAsync(cancellationToken);
@@ -193,7 +193,8 @@ public class AddressUpdateTools(
             addressId = chosen.Id,
             addressType = chosen.TypeDisplayName,
             currentAddress = chosen.Text,
-            next = "Ask for the new address if the user hasn't given it, then complete it with complete_address."
+            next = "Nothing is changed yet. Call complete_address now with the new address the user gave; " +
+                   "ask for it only if they haven't given one."
         };
     }
 
@@ -257,7 +258,9 @@ public class AddressUpdateTools(
             attribution = AddressController.Attribution,
             next = completed.Zipcode is null
                 ? "The address service has no ZIP code for it: ask the user for it before updating."
-                : "Update the address with update_staffing_resource_address."
+                : "Nothing is changed yet. If choose_address_to_update hasn't returned an address id in this answer, " +
+                  "call search_staffing_resources with the person's name now, then choose_address_to_update. " +
+                  "Then call update_staffing_resource_address; it asks the user to confirm."
         };
     }
 
@@ -305,7 +308,7 @@ public class AddressUpdateTools(
 
         if (await ResourceAsync(_db, change.StaffingResourceId, cancellationToken) is not { } resource)
         {
-            return new { updated = false, message = "No staffing resource with that id was found. Nothing was changed." };
+            return new { updated = false, message = UnknownResource };
         }
 
         // The address, by its id alone, then checked: one of another resource is refused rather than
@@ -317,7 +320,12 @@ public class AddressUpdateTools(
             .FirstOrDefaultAsync(a => a.Id == change.AddressId, cancellationToken);
         if (stored is null || stored.TenantId != tenantId)
         {
-            return new { updated = false, message = "No address with that id was found. Nothing was changed." };
+            return new
+            {
+                updated = false,
+                message = "No address with that id was found. Nothing was changed. " +
+                          "Choose the address with choose_address_to_update, and go on with the id it returns."
+            };
         }
 
         if (stored.StaffingResourceId != resource.Id)

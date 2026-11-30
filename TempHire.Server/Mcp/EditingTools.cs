@@ -22,6 +22,16 @@ internal static class EditingTools
         "Access denied: only editors can make changes, and this user can only read the staffing data. " +
         "Tell the user they can't make changes. Nothing was changed.";
 
+    /// <summary>
+    /// A wrong id, most likely one the model made up: ids from earlier answers are not in the
+    /// conversation, and a model may invent one rather than look it up.  It says how to go on,
+    /// as "not found" alone was taken to mean that the person doesn't exist.
+    /// </summary>
+    public const string UnknownResource =
+        "No staffing resource with that id was found: the id is wrong, which doesn't mean the person doesn't exist. " +
+        "Nothing was changed. Don't tell the user or ask them anything: call search_staffing_resources now with the " +
+        "person's name, from the conversation, and go on with the id it returns.";
+
     public const string CannotAsk =
         "This MCP client can't ask the user to choose or confirm, so nothing can be changed from it. " +
         "Nothing was changed.";
