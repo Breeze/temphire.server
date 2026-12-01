@@ -167,6 +167,45 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
     }
 
     // ------------------------------------------------------------------------------------------
+    // The text around tool calls
+    // ------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The client appends the pieces as they are.  Without a paragraph break, the heading would end
+    /// up in the middle of a line, as plain text.  One break, however many tool calls come between
+    /// and however many pieces follow.
+    /// </summary>
+    [Fact]
+    public async Task Text_after_a_tool_call_starts_a_new_paragraph()
+    {
+        _model
+            .Responds(new TextContent("Let me look"), new TextContent(" that up."), FormatPhoneNumber())
+            .Calls(FormatPhoneNumber())
+            .Responds(new TextContent("## Results"), new TextContent("\nIt is valid."));
+
+        Assert.Equal("Let me look that up.\n\n## Results\nIt is valid.", await AnswerTextAsync());
+    }
+
+    [Fact]
+    public async Task Text_that_comes_only_after_a_tool_call_starts_without_a_break()
+    {
+        _model.Calls(FormatPhoneNumber()).Says("It is valid.");
+
+        Assert.Equal("It is valid.", await AnswerTextAsync());
+    }
+
+    private static FunctionCallContent FormatPhoneNumber() =>
+        new(Guid.NewGuid().ToString("N"), "format_phone_number", ToArguments(new { number = "253.555.0147" }));
+
+    /// <summary>The answer's text, as the client puts it together.</summary>
+    private async Task<string> AnswerTextAsync()
+    {
+        using var answer = await AskAsync("token");
+        var updates = await answer.ReadToAsync("done");
+        return string.Concat(updates.Where(u => Type(u) == "text").Select(u => u.GetProperty("content").GetString()));
+    }
+
+    // ------------------------------------------------------------------------------------------
     // Timeouts
     // ------------------------------------------------------------------------------------------
 
@@ -507,6 +546,9 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
 
         public ScriptedModel Says(string text) => Responds([new TextContent(text)], null);
 
+        /// <summary>One response with several contents, such as text and then a tool call, each streamed by itself.</summary>
+        public ScriptedModel Responds(params AIContent[] contents) => Responds(contents, null);
+
         public ScriptedModel Fails(Exception failure, string after = null) =>
             Responds(after is null ? [] : [new TextContent(after)], failure);
 
@@ -521,9 +563,9 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
         {
             await Task.Yield();
             var (contents, failure) = _responses.Dequeue();
-            if (contents.Length > 0)
+            foreach (var content in contents)
             {
-                yield return new ChatResponseUpdate(ChatRole.Assistant, [.. contents]);
+                yield return new ChatResponseUpdate(ChatRole.Assistant, [content]);
             }
 
             if (failure is not null)

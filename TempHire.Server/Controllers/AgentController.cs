@@ -66,7 +66,8 @@ public class AgentController(
     /// <remarks>
     /// Send the whole conversation so far; the last message must be the user's.  The answer comes
     /// as <c>application/x-ndjson</c>: one update per line - <c>text</c> pieces as
-    /// the model writes them, the <c>people</c> the answer can mention as the tools return them,
+    /// the model writes them (with a paragraph break between text before and after tool calls),
+    /// the <c>people</c> the answer can mention as the tools return them,
     /// and <c>done</c> at the end.  Turning those people into links is up to the client.
     ///
     /// <para>
