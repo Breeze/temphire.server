@@ -80,7 +80,7 @@ public abstract class EditingToolsTestHost : IAsyncLifetime
         await _app.StartAsync();
     }
 
-    public async Task DisposeAsync()
+    public virtual async Task DisposeAsync()
     {
         await _app.DisposeAsync();
         _db.Dispose();

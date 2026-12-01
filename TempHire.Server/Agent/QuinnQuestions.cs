@@ -15,6 +15,11 @@ namespace TempHire.Server.Agent;
 /// which the client posts to <c>api/agent/answer</c>.  The answer then goes back to the tool.
 /// </para>
 /// <para>
+/// With the answer comes the access token it was posted with.  The one the answer stream started
+/// with may have expired while the question was open; the client renews its token before it posts,
+/// so this one is valid, and the agent goes on with it.
+/// </para>
+/// <para>
 /// A question can only be answered by the user it was asked of, once, with one of the choices it
 /// offered.  It is forgotten when it is answered, when the answer stream ends, or after
 /// <see cref="AnswerTime"/>.  Held in memory: an answer must reach the server instance that is
@@ -29,7 +34,7 @@ public sealed class QuinnQuestions
 
     private readonly ConcurrentDictionary<string, Pending> _pending = new();
 
-    private sealed record Pending(Guid UserId, string Field, IReadOnlySet<string> Choices, TaskCompletionSource<ElicitResult> Answer);
+    private sealed record Pending(Guid UserId, string Field, IReadOnlySet<string> Choices, TaskCompletionSource<QuinnAnswer> Answer);
 
     /// <summary>
     /// Opens a question for <paramref name="userId"/>: its id, for the client, and the answer, once
@@ -40,17 +45,17 @@ public sealed class QuinnQuestions
     /// <param name="field">The form field a choice is made in; null for a confirmation.</param>
     /// <param name="choices">The values the user may choose; empty for a confirmation.</param>
     /// <param name="cancellationToken">Cancelled when the answer stream ends.</param>
-    public (string Id, Task<ElicitResult> Answer) Open(
+    public (string Id, Task<QuinnAnswer> Answer) Open(
         Guid userId, string field, IReadOnlySet<string> choices, CancellationToken cancellationToken)
     {
         var id = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-        var pending = new Pending(userId, field, choices, new TaskCompletionSource<ElicitResult>(TaskCreationOptions.RunContinuationsAsynchronously));
+        var pending = new Pending(userId, field, choices, new TaskCompletionSource<QuinnAnswer>(TaskCreationOptions.RunContinuationsAsynchronously));
         _pending[id] = pending;
 
         return (id, WaitAsync(id, pending, cancellationToken));
     }
 
-    private async Task<ElicitResult> WaitAsync(string id, Pending pending, CancellationToken cancellationToken)
+    private async Task<QuinnAnswer> WaitAsync(string id, Pending pending, CancellationToken cancellationToken)
     {
         try
         {
@@ -58,7 +63,7 @@ public sealed class QuinnQuestions
         }
         catch (Exception e) when (e is TimeoutException or OperationCanceledException)
         {
-            return new ElicitResult { Action = "cancel" };
+            return new QuinnAnswer(new ElicitResult { Action = "cancel" }, AccessToken: null);
         }
         finally
         {
@@ -71,7 +76,12 @@ public sealed class QuinnQuestions
     /// or cancelled.  False if there is no such question for this user - answered already, expired,
     /// someone else's - or the choice isn't one it offered.
     /// </summary>
-    public bool Answer(string id, Guid userId, bool accept, string choice)
+    /// <param name="id">The question's id.</param>
+    /// <param name="userId">The user answering, from <paramref name="accessToken"/>.</param>
+    /// <param name="accept">True for OK or Confirm, false for Cancel.</param>
+    /// <param name="choice">The value chosen; null for a confirmation.</param>
+    /// <param name="accessToken">The token the answer was posted with, already checked.</param>
+    public bool Answer(string id, Guid userId, bool accept, string choice, string accessToken)
     {
         if (id is null || !_pending.TryGetValue(id, out var pending) || pending.UserId != userId)
         {
@@ -100,6 +110,12 @@ public sealed class QuinnQuestions
             return false;
         }
 
-        return _pending.TryRemove(id, out _) && pending.Answer.TrySetResult(result);
+        return _pending.TryRemove(id, out _) && pending.Answer.TrySetResult(new QuinnAnswer(result, accessToken));
     }
 }
+
+/// <summary>
+/// The answer to a question, for the tool, and the access token the user posted it with; no token
+/// if they didn't answer.
+/// </summary>
+public sealed record QuinnAnswer(ElicitResult Result, string AccessToken);
