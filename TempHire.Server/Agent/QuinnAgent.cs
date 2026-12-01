@@ -50,8 +50,9 @@ public class QuinnAgent(
     /// </para>
     /// <para>
     /// The tokens the model reports go into <paramref name="tokens"/> as they arrive: one usage
-    /// report per model call, and a question can take several (the tool loop).  The caller records
-    /// them when the answer ends, however it ends.
+    /// report per model call, and a question can take several (the tool loop).  A Claude call that
+    /// is stopped or fails before its report is added as an estimate.  The caller records them when
+    /// the answer ends, however it ends.
     /// </para>
     /// </summary>
     public async IAsyncEnumerable<QuinnUpdate> AskStreamingAsync(
@@ -118,8 +119,10 @@ public class QuinnAgent(
                 _chatClients.OptionsFor([.. tools.Select(tool => new SaveReportingTool(tool, updates))]),
                 cancellationToken))
             {
-                // The model's token counts: a streamed response reports them as UsageContent, and
-                // the tool loop passes on each model call's.
+                // The model's token counts: a streamed response reports them as UsageContent at its
+                // end, and the tool loop passes on each model call's.  Until then, the tally follows
+                // the call, in case it doesn't get there.
+                tokens.Follow(update.RawRepresentation);
                 foreach (var usage in update.Contents.OfType<UsageContent>())
                 {
                     tokens.Add(usage.Details);
@@ -149,6 +152,12 @@ public class QuinnAgent(
         }
         finally
         {
+            // Stopped or failed during a model call: its usage report won't come any more.
+            if (tokens.AddInterruptedCall())
+            {
+                _logger.LogInformation("Quinn's answer ended during a model call, whose usage is partly an estimate.");
+            }
+
             updates.TryComplete();
         }
     }

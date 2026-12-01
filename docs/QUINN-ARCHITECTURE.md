@@ -73,6 +73,7 @@ C4Component
   `done`.  The server keeps no chat state, and the system prompt is the server's alone.
 - **`AgentController`** checks the budgets before a question (a used-up budget answers 429 with
   `Retry-After`) and records the question's tokens and cost when the answer ends, however it ends.
+  A Claude call that was stopped or failed is charged an estimate (`TokenTally`).
 - **`QuinnAgent`** builds the system prompt from `QuinnPersona` (company, user, what their role
   allows), connects to `/mcp` with the user's token, lists the tools the user may use, and runs
   the model through Microsoft.Extensions.AI.  `ChatClientFactory` builds the `IChatClient` for the
