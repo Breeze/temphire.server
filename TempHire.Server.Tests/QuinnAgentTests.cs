@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -42,6 +43,7 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
     private readonly ScriptedModel _model = new();
     private readonly ClaudeResponses _claude = new();
     private readonly TaskCompletionSource _chatEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TestClock _clock = new();
     private bool _useClaude;
     private readonly McpTokens _mcpTokens = new();
     private readonly CancellationTokenSource _timeout = new(TimeSpan.FromSeconds(30));
@@ -63,6 +65,7 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
         builder.Services.AddScoped(_ => _db.NewContext());
         builder.Services.AddDbContext<QuinnUsageDbContext>(o => o.UseSqlite(_usage));
         builder.Services.AddScoped<QuinnUsageStore>();
+        builder.Services.AddSingleton<TimeProvider>(_clock);
 
         // Quinn as Program.cs sets it up, with the scripted model, and the MCP server under its HTTP client.
         builder.Services.Configure<AgentOptions>(o =>
@@ -164,6 +167,30 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
         await ConfirmAsync(untilSecond.Last(), "token");
         saved = Assert.Single(await answer.ReadToAsync("done"), u => Type(u) == "saved");
         Assert.Equal(second.Id, Assert.Single(saved.GetProperty("changes").EnumerateArray()).GetProperty("id").GetGuid());
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Today
+    // ------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Quinn is told the user's date, wherever the server is: the same moment is a different day in
+    /// different time zones.  A question without a time zone gets the UTC date.
+    /// </summary>
+    [Theory]
+    [InlineData("America/Los_Angeles", "2027-03-01T01:30:00Z", "2027-02-28")]
+    [InlineData("Pacific/Auckland", "2027-02-28T12:00:00Z", "2027-03-01")]
+    [InlineData(null, "2027-03-01T01:30:00Z", "2027-03-01")]
+    public async Task Quinn_is_told_the_date_in_the_users_time_zone(string timeZone, string now, string today)
+    {
+        _clock.Now = DateTimeOffset.Parse(now, CultureInfo.InvariantCulture);
+        _model.Says("Hello.");
+
+        using var response = await PostAsync(
+            "chat", new { messages = new[] { new { role = "user", content = "What's the date?" } }, timeZone }, "token");
+        Assert.Contains("Hello.", await response.Content.ReadAsStringAsync(_timeout.Token));
+
+        Assert.Contains($"Today is {DateOnly.Parse(today, CultureInfo.InvariantCulture):MMMM d, yyyy}.", _model.SystemPrompt);
     }
 
     // ------------------------------------------------------------------------------------------
@@ -532,6 +559,14 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
         }
     }
 
+    /// <summary>The time now, unless the test sets another.</summary>
+    private sealed class TestClock : TimeProvider
+    {
+        public DateTimeOffset? Now { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now ?? base.GetUtcNow();
+    }
+
     private sealed class ScriptedClients(IOptions<AgentOptions> options, IChatClient model) : ChatClientFactory(options)
     {
         protected override IChatClient BuildModel() => model;
@@ -541,6 +576,9 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
     private sealed class ScriptedModel : IChatClient
     {
         private readonly Queue<(AIContent[] Contents, Exception Failure)> _responses = new();
+
+        /// <summary>The system prompt of the last model call.</summary>
+        public string SystemPrompt { get; private set; }
 
         public ScriptedModel Calls(params FunctionCallContent[] calls) => Responds(calls, null);
 
@@ -562,6 +600,7 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
             IEnumerable<ChatMessage> messages, ChatOptions options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             await Task.Yield();
+            SystemPrompt = messages.First(m => m.Role == ChatRole.System).Text;
             var (contents, failure) = _responses.Dequeue();
             foreach (var content in contents)
             {

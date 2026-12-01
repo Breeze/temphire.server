@@ -183,7 +183,8 @@ real SQL and need no SQL Server:
 | `PhoneNumberUpdateToolsTests` | Changing a phone number through the MCP tools, the same way: checking and formatting the new number with the phone number rules, which phone number (never asked for an invalid number), and the save only after the user confirms; an invalid number (not formatted into a valid one), another resource's or company's phone number, and a reader change nothing |
 | `ToolResultChangesTests` | What the tools of an answer saved, read from their results for the client to refresh and to keep with the answer, and only what a result reports under `changed` |
 | `QuinnQuestionsTests` | The questions Quinn's answer waits on: only the user asked can answer, once, with one of the choices offered; a question whose answer stream ends is cancelled |
-| `QuinnAgentTests` | Quinn's answer stream over HTTP, with a scripted model and the real tool loop, MCP client and MCP server: a change confirmed after the first token expired is saved with the answer's token, each change is reported before the next question, text after a tool call starts a new paragraph, a timeout is reported as an error, and an MCP endpoint that can't be reached isn't blamed on Ollama; and, with the real Claude client on scripted responses, what a stopped, failed or finished answer is charged |
+| `QuinnAgentTests` | Quinn's answer stream over HTTP, with a scripted model and the real tool loop, MCP client and MCP server: a change confirmed after the first token expired is saved with the answer's token, each change is reported before the next question, Quinn is told the user's date, text after a tool call starts a new paragraph, a timeout is reported as an error, and an MCP endpoint that can't be reached isn't blamed on Ollama; and, with the real Claude client on scripted responses, what a stopped, failed or finished answer is charged |
+| `UserTimeZoneTests` | The user's date today, from the time zone the client sends: either side of midnight, daylight saving time, and the UTC date for a name that is missing, unknown or not an IANA name |
 | `QuinnUsageTests` | Quinn's budgets: days, weeks and months in UTC, which rule applies, what tokens cost (cache reads and writes included), and which budget stops a user and until when |
 | `BreezeQueryLimitsTests` | The query limits over HTTP, through the real filter pipeline: the 1000-row cap, how deep each endpoint may expand or select, that no `[BreezeQueryFilter]` attribute leaves a limit out, and rows in key order unless the client's `orderBy` replaces it |
 | `SwaggerDocumentTests` | The Swagger description, generated as the server generates it: only the API, every endpoint with a summary and described responses, 401 and the role policies' 403, and Json.NET's property names |
@@ -1038,6 +1039,24 @@ midnight in UTC (07:00 from Seattle).  The `DateOnlyDates` migration rounds such
 nearest day before changing the columns to `date`.
 
 A property that is a point in time (`Created`, `Modified`) stays a `DateTime`, set in UTC.
+
+**"Today" depends on where the user is.**  Quinn's system prompt has today's date, for questions
+such as "who started this month?".  It must be the user's date, not the server's: at 5:30 pm on
+February 28 in Seattle, it is already March 1 in UTC, where a container usually runs.
+
+- **The client sends its time zone with each question**, as an IANA name
+  (`"timeZone": "America/Los_Angeles"`), from
+  `Intl.DateTimeFormat().resolvedOptions().timeZone`.  It reads it each time, so it is right after
+  the user travels.  A name, not an offset from UTC: the offset changes with daylight saving time.
+- **The server works out the date** from its own clock in UTC (`UserTimeZone`), so a wrong clock on
+  the user's computer doesn't matter.  .NET knows the IANA names on Windows as well as on Linux.
+  The clock is a `TimeProvider`, so the tests can set the time.
+- **The name is the client's text, so it is checked**: its length, its characters, and that .NET
+  knows it.  Anything else, or no name, gives the UTC date rather than an error.  Only the date goes
+  into the prompt, never the name.
+
+Quinn's budgets stay in UTC days: a company's users share its budget, so it has to start over at
+the same moment for all of them.
 
 Earlier versions of this sample kept the users in a `TempHireSecurity` database.  Nothing uses it
 any more; drop it with `sqlcmd -S "(localdb)\MSSQLLocalDB" -Q "DROP DATABASE TempHireSecurity"` if
