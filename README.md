@@ -166,7 +166,7 @@ this repository, push it, and then commit the submodule's new commit in the clie
 dotnet test
 ```
 
-`TempHire.Server.Tests` has over 80 tests, most against an in-memory SQLite database, so they run
+`TempHire.Server.Tests` has about 300 tests, most against an in-memory SQLite database, so they run
 real SQL and need no SQL Server:
 
 | Tests | What they cover |
@@ -175,6 +175,7 @@ real SQL and need no SQL Server:
 | `PhoneNumberFormatterTests` | The C# twin of the clients' `formatPhoneNumber`, with the same cases: every accepted format becomes `(206) 555-1234`, anything without ten digits is left alone |
 | `ConcurrencyTests` | Optimistic concurrency: which entities carry a version, how a save increments it, and that changing or deleting a row someone else changed is a conflict that writes nothing |
 | `SampleDataTests` | All the sample data passes every rule the server checks on a save, with a positive control |
+| `SampleUserTests` | The sample users: each company has an editor, a reader and a user without a role, and a missing one is added on the next start, without changing the others |
 | `DateOnlyTests` | Date of birth, hire date and a job's dates are calendar dates: `DateOnly` in the Breeze metadata, `"2005-08-04"` on the wire both ways, stored as that day |
 | `ResourceQueryTests` | The staffing resource queries return what the client asks for, and load related collections with one SQL query each (the client's load and Quinn's) |
 | `AuthorizationRulesTests` | Every controller action declares who may call it, and the save and Quinn's tools check the same roles as the policies |
