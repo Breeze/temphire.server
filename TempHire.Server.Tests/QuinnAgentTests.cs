@@ -3,8 +3,10 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Security.Claims;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using Anthropic;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -29,7 +31,8 @@ namespace TempHire.Server.Tests;
 /// <summary>
 /// Quinn's answer stream (<see cref="AgentController"/>, <see cref="QuinnAgent"/>), over HTTP: the
 /// real tool loop and MCP client, against the MCP server of <see cref="EditingToolsTestHost"/>.
-/// Only the model is a stand-in, which answers what the test scripts.
+/// Only the model is a stand-in, which answers what the test scripts; for the usage of stopped
+/// answers, it is the real Claude client, with scripted HTTP responses.
 /// </summary>
 public sealed class QuinnAgentTests : EditingToolsTestHost
 {
@@ -37,6 +40,9 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
 
     private readonly SqliteConnection _usage = new("DataSource=:memory:");
     private readonly ScriptedModel _model = new();
+    private readonly ClaudeResponses _claude = new();
+    private readonly TaskCompletionSource _chatEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _useClaude;
     private readonly McpTokens _mcpTokens = new();
     private readonly CancellationTokenSource _timeout = new(TimeSpan.FromSeconds(30));
     private WebApplication _agentApp;
@@ -59,7 +65,13 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
         builder.Services.AddScoped<QuinnUsageStore>();
 
         // Quinn as Program.cs sets it up, with the scripted model, and the MCP server under its HTTP client.
-        builder.Services.AddSingleton<ChatClientFactory>(s => new ScriptedClients(s.GetRequiredService<IOptions<AgentOptions>>(), _model));
+        builder.Services.Configure<AgentOptions>(o =>
+        {
+            o.Provider = _useClaude ? "Claude" : "Ollama";
+            o.Quotas = [new() { Provider = "Claude", Prices = SonnetPrices }];
+        });
+        builder.Services.AddSingleton<ChatClientFactory>(s => new ScriptedClients(
+            s.GetRequiredService<IOptions<AgentOptions>>(), _useClaude ? _claude.Client() : _model));
         builder.Services.AddScoped<QuinnAgent>();
         builder.Services.AddSingleton<QuinnQuestions>();
         _mcpTokens.InnerHandler = _app.GetTestServer().CreateHandler();
@@ -71,6 +83,20 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
             scope.ServiceProvider.GetRequiredService<QuinnUsageDbContext>().Database.EnsureCreated();
         }
 
+        _agentApp.Use(async (context, next) =>
+        {
+            try
+            {
+                await next(context);
+            }
+            finally
+            {
+                if (context.Request.Path == "/api/agent/chat")
+                {
+                    _chatEnded.TrySetResult();
+                }
+            }
+        });
         _agentApp.UseAuthentication();
         _agentApp.UseAuthorization();
         _agentApp.MapControllers();
@@ -168,6 +194,135 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
 
         Assert.Equal("Let me", updates[0].GetProperty("content").GetString());
         Assert.Contains("took too long", updates.Last().GetProperty("content").GetString());
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // The usage of an answer that was stopped or failed (Claude)
+    // ------------------------------------------------------------------------------------------
+
+    private static readonly ModelPrices SonnetPrices = new()
+    {
+        InputPerMillion = 2m, OutputPerMillion = 10m, CacheReadPerMillion = 0.10m, CacheWritePerMillion = 2.50m
+    };
+
+    /// <summary>
+    /// The user closes the pane during the first model call, before Claude's client reports its
+    /// usage: the input is what Claude reported at the start, the output an estimate.
+    /// </summary>
+    [Fact]
+    public async Task An_answer_stopped_in_its_first_model_call_is_charged_an_estimate()
+    {
+        _useClaude = true;
+        _claude.Stalls(ClaudeResponses.Start(input: 100, cacheWrite: 2000, cacheRead: 3000) + ClaudeResponses.Text(new string('a', 300)));
+
+        await StopAsync();
+
+        var usage = await RecordedAsync();
+        Assert.Equal((5100, 3000, 2000, 100), (usage.InputTokens, usage.CacheReadTokens, usage.CacheWriteTokens, usage.OutputTokens));
+        // 100 x 2 + 3,000 x 0.10 + 2,000 x 2.50 + 100 x 10 micro-dollars.
+        Assert.Equal(6500, usage.CostMicrodollars);
+        Assert.Equal(1, usage.Questions);
+    }
+
+    /// <summary>The call that finished counts as Claude reported it, the one that was stopped as estimated.</summary>
+    [Fact]
+    public async Task An_answer_stopped_after_a_tool_call_is_charged_both_model_calls()
+    {
+        _useClaude = true;
+        _claude
+            .Completes(ClaudeResponses.Start(input: 1000) + ClaudeResponses.ToolCall("format_phone_number", @"{""number"":""253.555.0147""}")
+                       + ClaudeResponses.End("tool_use", output: 40))
+            .Stalls(ClaudeResponses.Start(input: 1200) + ClaudeResponses.Text(new string('a', 30)));
+
+        await StopAsync();
+
+        var usage = await RecordedAsync();
+        Assert.Equal((2200, 50), (usage.InputTokens, usage.OutputTokens));
+        Assert.Equal(1, usage.Questions);
+    }
+
+    /// <summary>
+    /// The input of a tool call is output too.  Claude's client turns it into content only once it
+    /// is complete, so a call stopped before that shows only its text there.
+    /// </summary>
+    [Fact]
+    public async Task An_answer_stopped_while_the_model_writes_a_tool_call_is_charged_for_it()
+    {
+        _useClaude = true;
+        _claude.Stalls(ClaudeResponses.Start(input: 100) + ClaudeResponses.Text(new string('a', 30))
+                       + ClaudeResponses.ToolCallDelta("{\"number\":\"" + new string('1', 49)));
+
+        await StopAsync();
+
+        // 30 characters of text and 60 of tool input.
+        Assert.Equal((100, 30), await InputAndOutputAsync());
+    }
+
+    /// <summary>Claude's own count of the output, once it has sent it, goes before the estimate.</summary>
+    [Fact]
+    public async Task An_answer_stopped_after_claude_reported_its_output_is_charged_that()
+    {
+        _useClaude = true;
+        _claude.Stalls(ClaudeResponses.Start(input: 100) + ClaudeResponses.Text(new string('a', 300))
+                       + ClaudeResponses.Delta("end_turn", output: 77));
+
+        await StopAsync();
+
+        Assert.Equal((100, 77), await InputAndOutputAsync());
+    }
+
+    [Fact]
+    public async Task An_answer_that_fails_part_way_is_charged_an_estimate()
+    {
+        _useClaude = true;
+        _claude.Breaks(ClaudeResponses.Start(input: 100) + ClaudeResponses.Text(new string('a', 300)));
+
+        using (var answer = await AskAsync("token"))
+        {
+            await answer.ReadToAsync("error");
+        }
+
+        Assert.Equal((100, 100), await InputAndOutputAsync());
+    }
+
+    /// <summary>A finished answer is charged what Claude reported, with nothing estimated on top.</summary>
+    [Fact]
+    public async Task A_finished_answer_is_charged_exactly_what_claude_reported()
+    {
+        _useClaude = true;
+        _claude
+            .Completes(ClaudeResponses.Start(input: 1000) + ClaudeResponses.ToolCall("format_phone_number", @"{""number"":""253.555.0147""}")
+                       + ClaudeResponses.End("tool_use", output: 40))
+            .Completes(ClaudeResponses.Start(input: 1200) + ClaudeResponses.Text(new string('a', 300)) + ClaudeResponses.End("end_turn", output: 9));
+
+        using (var answer = await AskAsync("token"))
+        {
+            await answer.ReadToAsync("done");
+        }
+
+        Assert.Equal((2200, 49), await InputAndOutputAsync());
+    }
+
+    /// <summary>Asks, waits until Quinn has read all that Claude sent, and closes the stream, as closing the pane does.</summary>
+    private async Task StopAsync()
+    {
+        using var answer = await AskAsync("token");
+        await answer.ReadToAsync("text");
+        await _claude.Stalled.WaitAsync(_timeout.Token);
+    }
+
+    private async Task<QuinnUsage> RecordedAsync()
+    {
+        // The usage is recorded before the request ends, also when the client is gone.
+        await _chatEnded.Task.WaitAsync(_timeout.Token);
+        using var scope = _agentApp.Services.CreateScope();
+        return Assert.Single(await scope.ServiceProvider.GetRequiredService<QuinnUsageDbContext>().QuinnUsage.ToListAsync(_timeout.Token));
+    }
+
+    private async Task<(long Input, long Output)> InputAndOutputAsync()
+    {
+        var usage = await RecordedAsync();
+        return (usage.InputTokens, usage.OutputTokens);
     }
 
     // ------------------------------------------------------------------------------------------
@@ -319,6 +474,130 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
 
         public void Dispose()
         {
+        }
+    }
+
+    /// <summary>
+    /// Claude's streamed HTTP responses, scripted, one per model call, under the real Claude client.
+    /// After what it sends, a response ends, stalls until the request is cancelled, or breaks.
+    /// </summary>
+    private sealed class ClaudeResponses : HttpMessageHandler
+    {
+        private enum Ending { Complete, Stall, Break }
+
+        private readonly Queue<(string Body, Ending Ending)> _responses = new();
+        private readonly TaskCompletionSource _stalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Completes when everything a stalling response sent has been read, and more is asked for.</summary>
+        public Task Stalled => _stalled.Task;
+
+        public IChatClient Client() =>
+            new AnthropicClient { ApiKey = "not-a-key", HttpClient = new HttpClient(this) }.AsIChatClient("claude-sonnet-5-5", 4096);
+
+        public ClaudeResponses Completes(string body) => Responds(body, Ending.Complete);
+
+        public ClaudeResponses Stalls(string body) => Responds(body, Ending.Stall);
+
+        public ClaudeResponses Breaks(string body) => Responds(body, Ending.Break);
+
+        private ClaudeResponses Responds(string body, Ending ending)
+        {
+            _responses.Enqueue((body, ending));
+            return this;
+        }
+
+        public static string Start(long input, long cacheWrite = 0, long cacheRead = 0) => Event("message_start", new
+        {
+            type = "message_start",
+            message = new
+            {
+                id = "msg_1", type = "message", role = "assistant", model = "claude-sonnet-5-5", content = Array.Empty<object>(),
+                stop_reason = (string)null, stop_sequence = (string)null,
+                usage = new { input_tokens = input, cache_creation_input_tokens = cacheWrite, cache_read_input_tokens = cacheRead, output_tokens = 1 }
+            }
+        });
+
+        public static string Text(string text) =>
+            BlockStart(0, new { type = "text", text = "" }) + BlockDelta(0, new { type = "text_delta", text }) + BlockStop(0);
+
+        /// <summary>A complete tool call.</summary>
+        public static string ToolCall(string name, string input) =>
+            BlockStart(1, new { type = "tool_use", id = "toolu_1", name, input = new { } })
+            + BlockDelta(1, new { type = "input_json_delta", partial_json = input }) + BlockStop(1);
+
+        /// <summary>A tool call that is still being written.</summary>
+        public static string ToolCallDelta(string input) =>
+            BlockStart(1, new { type = "tool_use", id = "toolu_1", name = "format_phone_number", input = new { } })
+            + BlockDelta(1, new { type = "input_json_delta", partial_json = input });
+
+        public static string Delta(string stopReason, long output) => Event("message_delta", new
+        {
+            type = "message_delta", delta = new { stop_reason = stopReason, stop_sequence = (string)null }, usage = new { output_tokens = output }
+        });
+
+        public static string End(string stopReason, long output) =>
+            Delta(stopReason, output) + Event("message_stop", new { type = "message_stop" });
+
+        private static string BlockStart(int index, object block) =>
+            Event("content_block_start", new { type = "content_block_start", index, content_block = block });
+
+        private static string BlockDelta(int index, object delta) =>
+            Event("content_block_delta", new { type = "content_block_delta", index, delta });
+
+        private static string BlockStop(int index) => Event("content_block_stop", new { type = "content_block_stop", index });
+
+        private static string Event(string type, object data) => $"event: {type}\ndata: {JsonSerializer.Serialize(data)}\n\n";
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var (body, ending) = _responses.Dequeue();
+            var content = new StreamContent(new ResponseStream(Encoding.UTF8.GetBytes(body), ending, _stalled));
+            content.Headers.ContentType = new MediaTypeHeaderValue("text/event-stream");
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request, Content = content });
+        }
+
+        private sealed class ResponseStream(byte[] body, Ending ending, TaskCompletionSource stalled) : Stream
+        {
+            private int _position;
+
+            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                var count = Math.Min(buffer.Length, body.Length - _position);
+                if (count > 0)
+                {
+                    body.AsMemory(_position, count).CopyTo(buffer);
+                    _position += count;
+                    return count;
+                }
+
+                if (ending == Ending.Break)
+                {
+                    throw new IOException("The connection was lost.");
+                }
+
+                if (ending == Ending.Stall)
+                {
+                    stalled.TrySetResult();
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                }
+
+                return 0;
+            }
+
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+                ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException("Read it asynchronously.");
+
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         }
     }
 }

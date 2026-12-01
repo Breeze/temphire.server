@@ -183,7 +183,7 @@ real SQL and need no SQL Server:
 | `PhoneNumberUpdateToolsTests` | Changing a phone number through the MCP tools, the same way: checking and formatting the new number with the phone number rules, which phone number (never asked for an invalid number), and the save only after the user confirms; an invalid number (not formatted into a valid one), another resource's or company's phone number, and a reader change nothing |
 | `ToolResultChangesTests` | What the tools of an answer saved, read from their results for the client to refresh and to keep with the answer, and only what a result reports under `changed` |
 | `QuinnQuestionsTests` | The questions Quinn's answer waits on: only the user asked can answer, once, with one of the choices offered; a question whose answer stream ends is cancelled |
-| `QuinnAgentTests` | Quinn's answer stream over HTTP, with a scripted model and the real tool loop, MCP client and MCP server: a change confirmed after the first token expired is saved with the answer's token, each change is reported before the next question, and a timeout is reported as an error |
+| `QuinnAgentTests` | Quinn's answer stream over HTTP, with a scripted model and the real tool loop, MCP client and MCP server: a change confirmed after the first token expired is saved with the answer's token, each change is reported before the next question, and a timeout is reported as an error; and, with the real Claude client on scripted responses, what a stopped, failed or finished answer is charged |
 | `QuinnUsageTests` | Quinn's budgets: days, weeks and months in UTC, which rule applies, what tokens cost (cache reads and writes included), and which budget stops a user and until when |
 | `BreezeQueryLimitsTests` | The query limits over HTTP, through the real filter pipeline: the 1000-row cap, how deep each endpoint may expand or select, that no `[BreezeQueryFilter]` attribute leaves a limit out, and rows in key order unless the client's `orderBy` replaces it |
 | `SwaggerDocumentTests` | The Swagger description, generated as the server generates it: only the API, every endpoint with a summary and described responses, 401 and the role policies' 403, and Json.NET's property names |
@@ -526,6 +526,15 @@ Ollama costs nothing, so it has no limits; its usage is still counted and shown,
   `UsageContent`, which both providers send on a streamed answer, once per model call).
   `QuinnAgent` adds them up for the question, and `AgentController` records them when the answer
   ends, however it ends: finished, failed or cancelled.
+- **A Claude call that is stopped or fails is charged an estimate**, so closing the pane just before
+  the end of an answer doesn't get around the budgets.  The Anthropic client reports a call's usage
+  only after the end of its response, so `TokenTally` also follows Claude's own events.  The first
+  one has the input and cache tokens.  The output is Claude's own count if it has arrived, otherwise
+  one token per three characters received (text, tool input and thinking), which errs on the high
+  side.  A finished call's usage report replaces all of this, so nothing is counted twice.  It is
+  not Anthropic's bill: output that was never received isn't counted, nor is a call stopped before
+  its first event.  An interrupted Ollama call isn't counted; it is free, so only its token count
+  is low.
 - The question's **cost** is worked out from the model's prices in its quota rule, and stored with
   the tokens, in micro-dollars (millionths of a dollar), at the prices of that moment: a later price
   change doesn't rewrite the past.  Input read from or written to the prompt cache is counted

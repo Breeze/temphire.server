@@ -79,7 +79,8 @@ public class AgentController(
     /// weekly or monthly token quota (<c>Agent:Quotas</c>).  Once a question is let through it is
     /// answered in full, so a quota can be overrun by the last question's tokens.  The tokens are
     /// recorded when the answer ends, however it ends - finished, failed or cancelled - since the
-    /// model calls made so far have been paid for either way.
+    /// model calls made so far have been paid for either way.  Claude's usage for a call that was
+    /// stopped or failed is partly an estimate; one stopped before its response started isn't counted.
     /// </para>
     /// </remarks>
     /// <param name="request">The conversation: up to the last 30 messages count, each cut at 4000 characters.</param>
@@ -222,9 +223,10 @@ public class AgentController(
     /// </summary>
     private async Task RecordAsync(UsageCaller caller, UsageModel model, DateTimeOffset askedAt, TokenTally tokens)
     {
-        if (tokens.Reports == 0)
+        if (tokens.Reports == 0 && tokens.Interrupted == 0)
         {
-            // The model was never reached (Ollama not running, no API key) - or it reported no usage.
+            // The model was never reached (Ollama not running, no API key), or it reported no usage
+            // and there is nothing to estimate it from.
             return;
         }
 
@@ -235,9 +237,9 @@ public class AgentController(
                 DateOnly.FromDateTime(askedAt.UtcDateTime), tokens, CancellationToken.None);
 
             _logger.LogInformation(
-                "Quinn used {InputTokens} input tokens ({CacheReadTokens} read from the cache, {CacheWriteTokens} written to it) and {OutputTokens} output tokens of {Provider} {Model} in {Reports} model calls, costing {Dollars} dollars",
+                "Quinn used {InputTokens} input tokens ({CacheReadTokens} read from the cache, {CacheWriteTokens} written to it) and {OutputTokens} output tokens of {Provider} {Model} in {Calls} model calls ({Interrupted} of them interrupted, partly estimated), costing {Dollars} dollars",
                 tokens.InputTokens, tokens.CacheReadTokens, tokens.CacheWriteTokens, tokens.OutputTokens,
-                model.Provider, model.Model, tokens.Reports, Microdollars.ToDollars(cost));
+                model.Provider, model.Model, tokens.Reports + tokens.Interrupted, tokens.Interrupted, Microdollars.ToDollars(cost));
         }
         catch (Exception e)
         {

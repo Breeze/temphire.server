@@ -1,3 +1,4 @@
+using Anthropic.Models.Messages;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Options;
@@ -185,9 +186,26 @@ internal record UsageRow(Guid UserId, string Provider, string Model, DateOnly Da
 /// <see cref="UsageDetails.CachedInputTokenCount"/>, and the part written to it in
 /// <see cref="UsageDetails.AdditionalCounts"/> under <see cref="CacheWriteCount"/>.
 /// </para>
+/// <para>
+/// The Anthropic client reports a call's usage only after the end of its response, so a call that
+/// was stopped or failed would go uncounted, and stopping answers just before their end would get
+/// around the quotas.  So the tally follows Claude's own events as well (<see cref="Follow"/>):
+/// the first has the input tokens, and the output is estimated from what arrives.  The usage
+/// report replaces all that; without one, <see cref="AddInterruptedCall"/> counts it.  Other
+/// models' calls are counted only when they finish; Ollama, the only other provider, is free.
+/// </para>
 /// </summary>
 public class TokenTally
 {
+    /// <summary>
+    /// The estimate for output that Claude hasn't counted yet: characters per token.  Low, so that
+    /// it errs on the side of charging too much, like the cache prices that are left out.
+    /// </summary>
+    private const int CharactersPerToken = 3;
+
+    /// <summary>The Claude call under way: from its first event to its usage report.</summary>
+    private CallUnderWay _underWay;
+
     /// <summary>The key the Anthropic client reports cache writes under.</summary>
     public const string CacheWriteCount = nameof(Anthropic.Models.Messages.Usage.CacheCreationInputTokens);
 
@@ -205,8 +223,83 @@ public class TokenTally
     /// <summary>How many usage reports were added: with a streamed answer, one per model call.</summary>
     public int Reports { get; private set; }
 
+    /// <summary>How many model calls were added without a usage report, as they didn't finish.</summary>
+    public int Interrupted { get; private set; }
+
+    /// <summary>
+    /// Follows a model call under way, given an update's <see cref="ChatResponseUpdate.RawRepresentation"/>.
+    /// Claude's events count, anything else is ignored.  Raw, because the Anthropic client doesn't
+    /// pass on the usage in them, nor the input of a tool call until it is complete.
+    /// </summary>
+    public void Follow(object rawUpdate)
+    {
+        if (rawUpdate is not RawMessageStreamEvent claudeEvent)
+        {
+            return;
+        }
+
+        if (claudeEvent.TryPickStart(out var start))
+        {
+            _underWay = new CallUnderWay(start.Message.Usage);
+        }
+        else if (_underWay is not null && claudeEvent.TryPickContentBlockDelta(out var content))
+        {
+            _underWay.Characters +=
+                content.Delta.TryPickText(out var text) ? text.Text.Length
+                : content.Delta.TryPickInputJson(out var toolInput) ? toolInput.PartialJson.Length
+                : content.Delta.TryPickThinking(out var thinking) ? thinking.Thinking.Length
+                : 0;
+        }
+        else if (_underWay is not null && claudeEvent.TryPickDelta(out var delta))
+        {
+            // Cumulative: all of the call's output so far.
+            _underWay.ReportedOutput = delta.Usage.OutputTokens;
+        }
+    }
+
+    /// <summary>
+    /// Counts the call under way, if there is one: the answer ended before its usage report.  The
+    /// output is Claude's own count if it had sent it, otherwise an estimate from what arrived.
+    /// What Claude wrote but hadn't sent yet isn't known, and neither is a call stopped before its
+    /// first event.  Returns whether there was a call to count.
+    /// </summary>
+    public bool AddInterruptedCall()
+    {
+        if (_underWay is not { } call)
+        {
+            return false;
+        }
+
+        _underWay = null;
+        var cacheRead = call.Start.CacheReadInputTokens ?? 0;
+        var cacheWrite = call.Start.CacheCreationInputTokens ?? 0;
+
+        // Claude counts the cached input apart from the rest; here it is part of InputTokens.
+        InputTokens += call.Start.InputTokens + cacheRead + cacheWrite;
+        CacheReadTokens += cacheRead;
+        CacheWriteTokens += cacheWrite;
+        OutputTokens += call.ReportedOutput
+            ?? Math.Max(call.Start.OutputTokens, (call.Characters + CharactersPerToken - 1) / CharactersPerToken);
+        Interrupted++;
+        return true;
+    }
+
+    private sealed class CallUnderWay(Anthropic.Models.Messages.Usage start)
+    {
+        /// <summary>The usage at the start: the input, and the first output tokens.</summary>
+        public Anthropic.Models.Messages.Usage Start { get; } = start;
+
+        /// <summary>The length of the output so far: text, tool input and thinking.</summary>
+        public long Characters { get; set; }
+
+        /// <summary>Claude's own count of the output, which it sends near the end.</summary>
+        public long? ReportedOutput { get; set; }
+    }
+
+    /// <summary>Adds a finished call's usage report, which replaces what <see cref="Follow"/> gathered.</summary>
     public void Add(UsageDetails usage)
     {
+        _underWay = null;
         InputTokens += usage.InputTokenCount ?? 0;
         CacheReadTokens += usage.CachedInputTokenCount ?? 0;
         CacheWriteTokens += usage.AdditionalCounts?.TryGetValue(CacheWriteCount, out var written) == true ? written : 0;
