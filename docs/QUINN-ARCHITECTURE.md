@@ -277,7 +277,9 @@ sequenceDiagram
   elicitation handler puts the question in the answer stream and waits in `QuinnQuestions` for the
   user's click, which only that user can give, once, within 10 minutes.  The model sees only the
   tool's result, so it can't confirm for the user, and neither can text in the data it reads.
-  The choices (which address, which of several Photon matches) go the same way.
+  The choices (which address, which of several Photon matches) go the same way.  The agent calls
+  the tool again with the access token the answer was posted with, as the first one may have
+  expired while the question was open.
 - **Step 23: an answer counts only for its question.**  The request state is the question's
   fingerprint (the person, the address, its row version and the new values), protected with
   ASP.NET Core Data Protection for that user for 15 minutes (`McpUserInput`).  A client can't
@@ -288,7 +290,8 @@ sequenceDiagram
   saved; the save interceptor checks them again on the write, and the row version turns a change
   someone else made meanwhile into a conflict that saves nothing.
 - **Step 28: what was saved comes from the tool, not the model.**  `ToolResultChanges` reads it
-  from the tool result's `changed` list.  The client refreshes what it shows, and keeps each
+  from the tool result's `changed` list as soon as the tool returns, so a later question in the
+  same model response doesn't hold it up.  The client refreshes what it shows, and keeps each
   change's summary with the answer, so the next question's conversation says what was saved.
 - **Cancel** at any question ends the tool call with "Nothing was changed", and the model says so.
 

@@ -98,7 +98,7 @@ public class AgentController(
     /// </response>
     /// <response code="400">No question: the conversation is empty or doesn't end with the user's message.</response>
     /// <response code="429">The user or their company has used up a token quota; <c>Retry-After</c> says when it resets.</response>
-    /// <response code="503">The model can't be reached (Ollama not running, no API key).</response>
+    /// <response code="503">The model can't be reached (Ollama not running, no API key), or took too long.</response>
     [HttpPost]
     [Consumes("application/json")]
     [ProducesResponseType(typeof(void), StatusCodes.Status200OK, "application/x-ndjson")]
@@ -159,7 +159,7 @@ public class AgentController(
             {
                 more = await updates.MoveNextAsync();
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            catch (Exception e) when (!IsDisconnect(e, cancellationToken))
             {
                 return Unavailable(FailureMessage(e));
             }
@@ -174,7 +174,7 @@ public class AgentController(
                     await WriteLineAsync(updates.Current, cancellationToken);
                 }
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            catch (Exception e) when (!IsDisconnect(e, cancellationToken))
             {
                 await WriteLineAsync(QuinnUpdate.Error(FailureMessage(e)), cancellationToken);
             }
@@ -210,7 +210,7 @@ public class AgentController(
             return Forbid();
         }
 
-        return _questions.Answer(request?.Id, caller.UserId, request?.Accept == true, request?.Choice)
+        return _questions.Answer(request?.Id, caller.UserId, request?.Accept == true, request?.Choice, AccessToken)
             ? Ok()
             : NotFound(new ErrorResult { Message = "That question can no longer be answered." });
     }
@@ -274,6 +274,13 @@ public class AgentController(
         await Response.Body.FlushAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Whether an exception only says that the client disconnected, so there is no one to tell.
+    /// A cancellation while it is still connected is a failure: HttpClient's timeout throws one too.
+    /// </summary>
+    private static bool IsDisconnect(Exception e, CancellationToken cancellationToken) =>
+        e is OperationCanceledException && cancellationToken.IsCancellationRequested;
+
     /// <summary>What to tell the user when Quinn cannot answer; the details go to the log.</summary>
     private string FailureMessage(Exception e)
     {
@@ -287,6 +294,10 @@ public class AgentController(
                 return $"Quinn can't reach Ollama at {_chatClients.Options.Ollama.Endpoint}. Is it running, " +
                        $"with the model downloaded (ollama pull {_chatClients.Options.Ollama.Model})?";
 
+            case TimeoutException or OperationCanceledException { InnerException: TimeoutException }:
+                _logger.LogWarning(e, "Quinn timed out.");
+                return "Quinn took too long to answer. Please try again.";
+
             default:
                 _logger.LogError(e, "Quinn failed to answer.");
                 return "Quinn ran into a problem answering that. Please try again.";
@@ -295,7 +306,7 @@ public class AgentController(
 
     private string CompanyName => User.FindFirst(HttpCurrentTenant.TenantNameClaim)?.Value ?? "your company";
 
-    /// <summary>The caller's own token, passed on to the MCP endpoint.</summary>
+    /// <summary>The caller's own token, passed on to the MCP endpoint: a question's, then each answer's.</summary>
     private string AccessToken =>
         Request.Headers.Authorization.ToString() is var header && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
             ? header["Bearer ".Length..].Trim()

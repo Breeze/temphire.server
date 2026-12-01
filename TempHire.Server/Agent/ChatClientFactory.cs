@@ -67,10 +67,14 @@ public class ChatClientFactory : IDisposable
         return options;
     }
 
-    private IChatClient Build()
-    {
-        IChatClient model;
+    private IChatClient Build() =>
+        new ChatClientBuilder(BuildModel())
+            .UseFunctionInvocation(configure: loop => loop.MaximumIterationsPerRequest = _options.MaxToolCalls)
+            .Build();
 
+    /// <summary>The model's own client, without the tool loop.  The tests replace it with a scripted model.</summary>
+    protected virtual IChatClient BuildModel()
+    {
         if (_options.UsesClaude)
         {
             if (string.IsNullOrWhiteSpace(_options.Claude.ApiKey))
@@ -80,17 +84,11 @@ public class ChatClientFactory : IDisposable
                     "Run server\\Set-ClaudeApiKey.ps1 to store one, then restart the server.");
             }
 
-            model = new AnthropicClient { ApiKey = _options.Claude.ApiKey }
+            return new AnthropicClient { ApiKey = _options.Claude.ApiKey }
                 .AsIChatClient(_options.Claude.Model, _options.Claude.MaxTokens);
         }
-        else
-        {
-            model = new OllamaApiClient(new Uri(_options.Ollama.Endpoint), _options.Ollama.Model);
-        }
 
-        return new ChatClientBuilder(model)
-            .UseFunctionInvocation(configure: loop => loop.MaximumIterationsPerRequest = _options.MaxToolCalls)
-            .Build();
+        return new OllamaApiClient(new Uri(_options.Ollama.Endpoint), _options.Ollama.Model);
     }
 
     public void Dispose()

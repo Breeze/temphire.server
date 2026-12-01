@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using System.Threading.Channels;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol.Client;
@@ -13,7 +14,8 @@ namespace TempHire.Server.Agent;
 /// The tools come from this same server's MCP endpoint (<c>/mcp</c>), called over HTTP with the
 /// <b>user's own access token</b>.  So the agent has no special access: the MCP endpoint checks
 /// the token like any other request, and the tools see only the user's tenant.  The model never
-/// sees the token or the tenant id.
+/// sees the token or the tenant id.  When the user answers a tool's question, the agent goes on
+/// with the token of that answer, as the first one may have expired while the question was open.
 /// </para>
 /// <para>
 /// Going over HTTP to its own server costs a little, but it keeps one security boundary: the MCP
@@ -22,12 +24,12 @@ namespace TempHire.Server.Agent;
 /// </summary>
 public class QuinnAgent(
     ChatClientFactory chatClients,
-    IHttpClientFactory httpClients,
+    IHttpMessageHandlerFactory httpHandlers,
     QuinnQuestions questions,
     ILoggerFactory loggerFactory)
 {
     private readonly ChatClientFactory _chatClients = chatClients;
-    private readonly IHttpClientFactory _httpClients = httpClients;
+    private readonly IHttpMessageHandlerFactory _httpHandlers = httpHandlers;
     private readonly QuinnQuestions _questions = questions;
     private readonly ILoggerFactory _loggerFactory = loggerFactory;
     private readonly ILogger<QuinnAgent> _logger = loggerFactory.CreateLogger<QuinnAgent>();
@@ -113,7 +115,7 @@ public class QuinnAgent(
             List<FunctionResultContent> results = [];
             await foreach (var update in _chatClients.Client.GetStreamingResponseAsync(
                 Messages(conversation, companyName, userName, canReadStaffingData, canEditStaffingData),
-                _chatClients.OptionsFor([.. tools]),
+                _chatClients.OptionsFor([.. tools.Select(tool => new SaveReportingTool(tool, updates))]),
                 cancellationToken))
             {
                 // The model's token counts: a streamed response reports them as UsageContent, and
@@ -135,12 +137,6 @@ public class QuinnAgent(
                 {
                     results.AddRange(newResults);
                     updates.TryWrite(QuinnUpdate.PeopleFound(ToolResultPeople.In(results)));
-
-                    // A tool saved something: the client refreshes what it shows of it.
-                    if (ToolResultChanges.In(newResults) is { Count: > 0 } saved)
-                    {
-                        updates.TryWrite(QuinnUpdate.Saved(saved));
-                    }
                 }
 
                 if (update.Role != ChatRole.Tool && !string.IsNullOrEmpty(update.Text))
@@ -164,21 +160,18 @@ public class QuinnAgent(
     private async Task<McpClient> ConnectAsync(
         Uri mcpEndpoint, string accessToken, Guid userId, ChannelWriter<QuinnUpdate> updates, CancellationToken cancellationToken)
     {
+        // The factory owns the inner handler, so the HttpClient doesn't dispose it.
+        var userToken = new UserTokenHandler(accessToken, _httpHandlers.CreateHandler(nameof(QuinnAgent)));
         var transport = new HttpClientTransport(
-            new HttpClientTransportOptions
-            {
-                Endpoint = mcpEndpoint,
-                Name = "TempHire",
-                AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = $"Bearer {accessToken}" }
-            },
-            _httpClients.CreateClient(nameof(QuinnAgent)),
+            new HttpClientTransportOptions { Endpoint = mcpEndpoint, Name = "TempHire" },
+            new HttpClient(userToken, disposeHandler: false),
             _loggerFactory);
 
         var options = new McpClientOptions
         {
             Handlers = new McpClientHandlers
             {
-                ElicitationHandler = (request, token) => AskUserAsync(request, userId, updates, token)
+                ElicitationHandler = (request, token) => AskUserAsync(request, userId, userToken, updates, token)
             }
         };
 
@@ -191,7 +184,8 @@ public class QuinnAgent(
     /// a choice among titled options).  Anything else is declined, as the user can't answer it.
     /// </summary>
     private async ValueTask<ElicitResult> AskUserAsync(
-        ElicitRequestParams request, Guid userId, ChannelWriter<QuinnUpdate> updates, CancellationToken cancellationToken)
+        ElicitRequestParams request, Guid userId, UserTokenHandler userToken,
+        ChannelWriter<QuinnUpdate> updates, CancellationToken cancellationToken)
     {
         var fields = request?.RequestedSchema?.Properties
                      ?? new Dictionary<string, ElicitRequestParams.PrimitiveSchemaDefinition>();
@@ -212,7 +206,13 @@ public class QuinnAgent(
             userId, field.Key, (choices ?? []).Select(c => c.Value).ToHashSet(), cancellationToken);
         updates.TryWrite(QuinnUpdate.Input(id, request.Message, choices));
 
-        var result = await answer;
+        var (result, accessToken) = await answer;
+        if (accessToken is not null)
+        {
+            // Before the tool is called again with the answer: see UserTokenHandler.
+            userToken.AccessToken = accessToken;
+        }
+
         if (!result.IsAccepted)
         {
             // Cancelled, not answered in time, or the stream is ending: the pane closes the question.
@@ -244,6 +244,48 @@ public class QuinnAgent(
         var messages = new List<ChatMessage> { new(ChatRole.System, [systemPrompt]) };
         messages.AddRange(conversation);
         return messages;
+    }
+
+    /// <summary>
+    /// Sends the user's access token with each request to the MCP endpoint: the token the question
+    /// was asked with, then that of the user's latest answer (<see cref="QuinnAnswer"/>).  A token
+    /// lasts 30 minutes and a question can wait 10, so with the first one alone, a change confirmed
+    /// after it expired would be refused, and not saved.
+    /// </summary>
+    private sealed class UserTokenHandler(string accessToken, HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        private volatile string _accessToken = accessToken;
+
+        public string AccessToken
+        {
+            set => _accessToken = value;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// A tool that reports what it saved as soon as its call returns, so the client refreshes what
+    /// it shows of it.  The tool loop passes on the results only once all the calls of a model
+    /// response are done, and a later one may wait for the user: if they close the pane instead of
+    /// answering, the client would never hear of the change.
+    /// </summary>
+    private sealed class SaveReportingTool(AIFunction tool, ChannelWriter<QuinnUpdate> updates) : DelegatingAIFunction(tool)
+    {
+        protected override async ValueTask<object> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken)
+        {
+            var result = await base.InvokeCoreAsync(arguments, cancellationToken);
+            if (ToolResultChanges.In([new FunctionResultContent(Name, result)]) is { Count: > 0 } saved)
+            {
+                updates.TryWrite(QuinnUpdate.Saved(saved));
+            }
+
+            return result;
+        }
     }
 }
 
