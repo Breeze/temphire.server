@@ -116,6 +116,8 @@ public class QuinnAgent(
                 mcpEndpoint, async () => await mcp.ListToolsAsync(cancellationToken: cancellationToken), cancellationToken);
 
             List<FunctionResultContent> results = [];
+            var hasText = false;
+            var toolsRan = false;
             await foreach (var update in _chatClients.Client.GetStreamingResponseAsync(
                 Messages(conversation, companyName, userName, canReadStaffingData, canEditStaffingData),
                 _chatClients.OptionsFor([.. tools.Select(tool => new SaveReportingTool(tool, updates))]),
@@ -140,13 +142,18 @@ public class QuinnAgent(
                 var newResults = update.Contents.OfType<FunctionResultContent>().ToList();
                 if (newResults.Count > 0)
                 {
+                    toolsRan = true;
                     results.AddRange(newResults);
                     updates.TryWrite(QuinnUpdate.PeopleFound(ToolResultPeople.In(results)));
                 }
 
                 if (update.Role != ChatRole.Tool && !string.IsNullOrEmpty(update.Text))
                 {
-                    updates.TryWrite(QuinnUpdate.Text(update.Text));
+                    // The client appends the pieces as they are, so text from before the tools ran
+                    // needs a paragraph break, or a heading or table after it would not be one.
+                    updates.TryWrite(QuinnUpdate.Text(hasText && toolsRan ? "\n\n" + update.Text : update.Text));
+                    hasText = true;
+                    toolsRan = false;
                 }
             }
 
