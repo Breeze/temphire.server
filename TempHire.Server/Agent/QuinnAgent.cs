@@ -110,8 +110,10 @@ public class QuinnAgent(
         await Task.Yield();
         try
         {
-            await using var mcp = await ConnectAsync(mcpEndpoint, accessToken, userId, updates, cancellationToken);
-            var tools = await mcp.ListToolsAsync(cancellationToken: cancellationToken);
+            await using var mcp = await ReachMcpAsync(
+                mcpEndpoint, async () => await ConnectAsync(mcpEndpoint, accessToken, userId, updates, cancellationToken), cancellationToken);
+            var tools = await ReachMcpAsync(
+                mcpEndpoint, async () => await mcp.ListToolsAsync(cancellationToken: cancellationToken), cancellationToken);
 
             List<FunctionResultContent> results = [];
             await foreach (var update in _chatClients.Client.GetStreamingResponseAsync(
@@ -159,6 +161,23 @@ public class QuinnAgent(
             }
 
             updates.TryComplete();
+        }
+    }
+
+    /// <summary>
+    /// A step before the model is called.  Its failure becomes an <see cref="McpUnavailableException"/>,
+    /// because by its type alone (an <see cref="HttpRequestException"/>, a timeout) it could as well
+    /// be the model's.  Once the user has disconnected, a failure is left as it is.
+    /// </summary>
+    private static async Task<T> ReachMcpAsync<T>(Uri mcpEndpoint, Func<Task<T>> step, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await step();
+        }
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new McpUnavailableException(mcpEndpoint, e);
         }
     }
 
@@ -296,6 +315,15 @@ public class QuinnAgent(
             return result;
         }
     }
+}
+
+/// <summary>
+/// The agent could not connect to the MCP endpoint, or list its tools, so the model was not called.
+/// </summary>
+public class McpUnavailableException(Uri endpoint, Exception innerException)
+    : Exception($"The MCP endpoint at {endpoint} could not be used.", innerException)
+{
+    public Uri Endpoint { get; } = endpoint;
 }
 
 /// <summary>

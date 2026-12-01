@@ -183,7 +183,7 @@ real SQL and need no SQL Server:
 | `PhoneNumberUpdateToolsTests` | Changing a phone number through the MCP tools, the same way: checking and formatting the new number with the phone number rules, which phone number (never asked for an invalid number), and the save only after the user confirms; an invalid number (not formatted into a valid one), another resource's or company's phone number, and a reader change nothing |
 | `ToolResultChangesTests` | What the tools of an answer saved, read from their results for the client to refresh and to keep with the answer, and only what a result reports under `changed` |
 | `QuinnQuestionsTests` | The questions Quinn's answer waits on: only the user asked can answer, once, with one of the choices offered; a question whose answer stream ends is cancelled |
-| `QuinnAgentTests` | Quinn's answer stream over HTTP, with a scripted model and the real tool loop, MCP client and MCP server: a change confirmed after the first token expired is saved with the answer's token, each change is reported before the next question, and a timeout is reported as an error; and, with the real Claude client on scripted responses, what a stopped, failed or finished answer is charged |
+| `QuinnAgentTests` | Quinn's answer stream over HTTP, with a scripted model and the real tool loop, MCP client and MCP server: a change confirmed after the first token expired is saved with the answer's token, each change is reported before the next question, a timeout is reported as an error, and an MCP endpoint that can't be reached isn't blamed on Ollama; and, with the real Claude client on scripted responses, what a stopped, failed or finished answer is charged |
 | `QuinnUsageTests` | Quinn's budgets: days, weeks and months in UTC, which rule applies, what tokens cost (cache reads and writes included), and which budget stops a user and until when |
 | `BreezeQueryLimitsTests` | The query limits over HTTP, through the real filter pipeline: the 1000-row cap, how deep each endpoint may expand or select, that no `[BreezeQueryFilter]` attribute leaves a limit out, and rows in key order unless the client's `orderBy` replaces it |
 | `SwaggerDocumentTests` | The Swagger description, generated as the server generates it: only the API, every endpoint with a summary and described responses, 401 and the role policies' 403, and Json.NET's property names |
@@ -243,6 +243,10 @@ client ──POST /api/agent/chat──► AgentController ──► QuinnAgent 
   tokens are issued for both the API and the MCP endpoint for this reason.  Other MCP clients,
   such as Claude Code, sign in to `/mcp` themselves; see
   [Using TempHire's MCP server from Claude Code](#using-temphires-mcp-server-from-claude-code).
+  The server calls `/mcp` at the address the client's request came in on, so it must be able to
+  reach itself there, also in a container or behind a proxy.  If it can't connect or list the tools,
+  Quinn replies that it can't connect to TempHire's data, whichever model it uses, and the log has
+  the address and the cause.
 - **Links to people are made by the client, from people the server names.**  The model doesn't
   write links, and neither does the server: what a link to a person looks like depends on the
   client, and another client, a mobile app say, would link differently.  The tools return each
