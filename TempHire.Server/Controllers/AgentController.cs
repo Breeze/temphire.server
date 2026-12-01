@@ -99,7 +99,7 @@ public class AgentController(
     /// </response>
     /// <response code="400">No question: the conversation is empty or doesn't end with the user's message.</response>
     /// <response code="429">The user or their company has used up a token quota; <c>Retry-After</c> says when it resets.</response>
-    /// <response code="503">The model can't be reached (Ollama not running, no API key), or took too long.</response>
+    /// <response code="503">The model can't be reached (Ollama not running, no API key) or took too long, or the MCP endpoint can't be used.</response>
     [HttpPost]
     [Consumes("application/json")]
     [ProducesResponseType(typeof(void), StatusCodes.Status200OK, "application/x-ndjson")]
@@ -290,6 +290,11 @@ public class AgentController(
         {
             case AgentNotConfiguredException:
                 return e.Message;
+
+            case McpUnavailableException mcp:
+                // The address is this server's own, as the client's request named it (see Chat).
+                _logger.LogError(e, "Quinn could not connect to the MCP endpoint at {McpEndpoint}, or list its tools. Can the server reach itself at that address?", mcp.Endpoint);
+                return "Quinn can't connect to TempHire's data. Please try again. If it keeps happening, tell your administrator.";
 
             case HttpRequestException when !_chatClients.Options.UsesClaude:
                 _logger.LogWarning(e, "Quinn could not reach Ollama.");

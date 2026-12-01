@@ -197,6 +197,63 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
     }
 
     // ------------------------------------------------------------------------------------------
+    // What can't be reached: the MCP endpoint, or the model
+    // ------------------------------------------------------------------------------------------
+
+    public enum McpFailure { Refused, TimedOut, BadGateway, LostWhileListingTools }
+
+    /// <summary>
+    /// Quinn connects to the MCP endpoint and lists its tools before it calls the model.  A failure
+    /// there isn't the model's, whatever it is and whichever model Quinn uses: with Ollama, the user
+    /// isn't sent to look at Ollama.  No model was called, so there is no usage.
+    /// </summary>
+    [Theory]
+    [InlineData(McpFailure.Refused, false)]
+    [InlineData(McpFailure.TimedOut, false)]
+    [InlineData(McpFailure.BadGateway, false)]
+    [InlineData(McpFailure.LostWhileListingTools, false)]
+    [InlineData(McpFailure.Refused, true)]
+    [InlineData(McpFailure.TimedOut, true)]
+    [InlineData(McpFailure.BadGateway, true)]
+    [InlineData(McpFailure.LostWhileListingTools, true)]
+    public async Task An_mcp_endpoint_that_cant_be_reached_is_not_blamed_on_the_model(McpFailure failure, bool useClaude)
+    {
+        _useClaude = useClaude;
+        _mcpTokens.Failure = (request, body) => failure switch
+        {
+            McpFailure.Refused => throw new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused."),
+            McpFailure.TimedOut => throw HttpTimeout(),
+            McpFailure.BadGateway => new HttpResponseMessage(HttpStatusCode.BadGateway) { RequestMessage = request },
+            McpFailure.LostWhileListingTools when body.Contains("tools/list") =>
+                throw new HttpRequestException(HttpRequestError.ConnectionError, "The connection was lost."),
+            _ => null
+        };
+        _model.Says("The model was called.");
+
+        using var response = await PostAsync("chat", Question, "token");
+        var answer = await response.Content.ReadAsStringAsync(_timeout.Token);
+
+        Assert.True(response.StatusCode == HttpStatusCode.ServiceUnavailable, $"{response.StatusCode}: {answer}");
+        Assert.Contains("can't connect to TempHire's data", answer);
+        Assert.DoesNotContain("Ollama", answer);
+
+        await _chatEnded.Task.WaitAsync(_timeout.Token);
+        using var scope = _agentApp.Services.CreateScope();
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<QuinnUsageDbContext>().QuinnUsage.ToListAsync(_timeout.Token));
+    }
+
+    [Fact]
+    public async Task Ollama_that_cant_be_reached_is_named()
+    {
+        _model.Fails(new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused."));
+
+        using var response = await PostAsync("chat", Question, "token");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Contains("can't reach Ollama", await response.Content.ReadAsStringAsync(_timeout.Token));
+    }
+
+    // ------------------------------------------------------------------------------------------
     // The usage of an answer that was stopped or failed (Claude)
     // ------------------------------------------------------------------------------------------
 
@@ -393,17 +450,26 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
         /// <summary>The tokens of the requests, in order.</summary>
         public List<string> Used { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        /// <summary>Given a request and its body, throws or answers in the endpoint's place; null lets it through.</summary>
+        public Func<HttpRequestMessage, string, HttpResponseMessage> Failure { get; set; } = (_, _) => null;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+            if (Failure(request, body) is { } failed)
+            {
+                return failed;
+            }
+
             var token = request.Headers.Authorization?.Parameter;
             Used.Add(token);
             if (token is null || Expired.Contains(token))
             {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized) { RequestMessage = request });
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized) { RequestMessage = request };
             }
 
             request.Headers.Add(SignedInAs.RoleHeader, TempHireRoles.Editor);
-            return base.SendAsync(request, cancellationToken);
+            return await base.SendAsync(request, cancellationToken);
         }
     }
 
