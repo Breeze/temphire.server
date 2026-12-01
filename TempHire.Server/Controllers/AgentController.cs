@@ -32,6 +32,7 @@ public class AgentController(
     ChatClientFactory chatClients,
     QuinnUsageStore usage,
     QuinnQuestions questions,
+    TimeProvider clock,
     ILogger<AgentController> logger)
     : ControllerBase
 {
@@ -49,6 +50,7 @@ public class AgentController(
     private readonly ChatClientFactory _chatClients = chatClients;
     private readonly QuinnUsageStore _usage = usage;
     private readonly QuinnQuestions _questions = questions;
+    private readonly TimeProvider _clock = clock;
     private readonly ILogger<AgentController> _logger = logger;
 
     /// <summary>Who answers: Quinn's name, the model and the user's company.</summary>
@@ -117,7 +119,7 @@ public class AgentController(
         // The model that will answer; its usage and quotas are its own.
         var model = new UsageModel(_chatClients.Options.CurrentProvider, _chatClients.Options.CurrentModel);
 
-        var now = DateTimeOffset.UtcNow;
+        var now = _clock.GetUtcNow();
         var usage = await _usage.ReportAsync(caller.TenantId, caller.UserId, model.Provider, model.Model, now, cancellationToken);
         if (usage.Current?.Exceeded() is { } exceeded)
         {
@@ -148,6 +150,7 @@ public class AgentController(
                 caller.UserId,
                 CompanyName,
                 User.Identity?.Name ?? "a TempHire user",
+                UserTimeZone.Today(request.TimeZone, now),
                 TempHirePolicies.CanRead(User),
                 TempHirePolicies.CanEdit(User),
                 tokens,
@@ -331,6 +334,12 @@ public class ChatRequest
 {
     /// <summary>The conversation so far, oldest first, ending with the user's question.</summary>
     public List<ChatRequestMessage> Messages { get; set; }
+
+    /// <summary>
+    /// The user's time zone, as an IANA name such as <c>America/Los_Angeles</c>: what Quinn takes
+    /// as today is the date there.  Without one, or if the server doesn't know it, it is the UTC date.
+    /// </summary>
+    public string TimeZone { get; set; }
 }
 
 [JsonObject(NamingStrategyType = typeof(CamelCaseNamingStrategy))]

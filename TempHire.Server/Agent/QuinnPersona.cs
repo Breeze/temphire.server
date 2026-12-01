@@ -23,7 +23,7 @@ public static class QuinnPersona
 
     /// <param name="companyName">The user's company, whose data Quinn answers about.</param>
     /// <param name="userName">Who Quinn is helping.</param>
-    /// <param name="today">Today's date, which the prompt tells the model.</param>
+    /// <param name="today">The user's date today (<see cref="UserTimeZone"/>), which the prompt tells the model.</param>
     /// <param name="canReadStaffingData">
     /// Whether the user has a role that may see the staffing data (Editor or Reader).  The tools
     /// refuse such a user anyway; telling the model as well keeps it from answering a data
@@ -35,7 +35,7 @@ public static class QuinnPersona
     /// that Quinn can't change anything.
     /// </param>
     public static string SystemPrompt(
-        string companyName, string userName, DateTime today, bool canReadStaffingData, bool canEditStaffingData) =>
+        string companyName, string userName, DateOnly today, bool canReadStaffingData, bool canEditStaffingData) =>
         $"""
          You are {Name}, the friendly assistant built into TempHire, a staffing application.
          You help {userName}, who works for {companyName}, answer questions about {companyName}'s

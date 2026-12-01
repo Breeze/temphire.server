@@ -62,6 +62,7 @@ public class QuinnAgent(
         Guid userId,
         string companyName,
         string userName,
+        DateOnly today,
         bool canReadStaffingData,
         bool canEditStaffingData,
         Usage.TokenTally tokens,
@@ -71,7 +72,7 @@ public class QuinnAgent(
         var updates = Channel.CreateUnbounded<QuinnUpdate>(new UnboundedChannelOptions { SingleReader = true });
 
         var answering = AnswerAsync(
-            conversation, mcpEndpoint, accessToken, userId, companyName, userName,
+            conversation, mcpEndpoint, accessToken, userId, companyName, userName, today,
             canReadStaffingData, canEditStaffingData, tokens, updates.Writer, stop.Token);
 
         try
@@ -100,6 +101,7 @@ public class QuinnAgent(
         Guid userId,
         string companyName,
         string userName,
+        DateOnly today,
         bool canReadStaffingData,
         bool canEditStaffingData,
         Usage.TokenTally tokens,
@@ -119,7 +121,7 @@ public class QuinnAgent(
             var hasText = false;
             var toolsRan = false;
             await foreach (var update in _chatClients.Client.GetStreamingResponseAsync(
-                Messages(conversation, companyName, userName, canReadStaffingData, canEditStaffingData),
+                Messages(conversation, companyName, userName, today, canReadStaffingData, canEditStaffingData),
                 _chatClients.OptionsFor([.. tools.Select(tool => new SaveReportingTool(tool, updates))]),
                 cancellationToken))
             {
@@ -263,17 +265,17 @@ public class QuinnAgent(
     /// <para>
     /// The system prompt carries a prompt-cache breakpoint (Claude only; other clients ignore
     /// it).  The tools and the system prompt come first in every request and stay the same for a
-    /// user all day, so each of the user's questions reads them from the cache, however the
-    /// conversation goes.  See <see cref="ChatClientFactory.OptionsFor"/> for the conversation's
+    /// user all day (the date in it is the user's own), so each of the user's questions reads them
+    /// from the cache, however the conversation goes.  See <see cref="ChatClientFactory.OptionsFor"/> for the conversation's
     /// own breakpoint.
     /// </para>
     /// </summary>
     private static List<ChatMessage> Messages(
-        IReadOnlyList<ChatMessage> conversation, string companyName, string userName,
+        IReadOnlyList<ChatMessage> conversation, string companyName, string userName, DateOnly today,
         bool canReadStaffingData, bool canEditStaffingData)
     {
         var systemPrompt = new TextContent(
-                QuinnPersona.SystemPrompt(companyName, userName, DateTime.Today, canReadStaffingData, canEditStaffingData))
+                QuinnPersona.SystemPrompt(companyName, userName, today, canReadStaffingData, canEditStaffingData))
             .WithCacheControl(new Anthropic.Models.Messages.CacheControlEphemeral());
 
         var messages = new List<ChatMessage> { new(ChatRole.System, [systemPrompt]) };

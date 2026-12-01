@@ -336,6 +336,8 @@ builder.Services
 builder.Services.Configure<AgentOptions>(builder.Configuration.GetSection(AgentOptions.SectionName));
 builder.Services.AddSingleton<ChatClientFactory>();
 builder.Services.AddScoped<QuinnAgent>();
+// The clock for a question's time (budgets, and the user's date); the tests set their own.
+builder.Services.AddSingleton(TimeProvider.System);
 // The questions tools ask the user through Quinn, waiting for an answer: see QuinnQuestions.
 builder.Services.AddSingleton<QuinnQuestions>();
 builder.Services.AddHttpClient(nameof(QuinnAgent));

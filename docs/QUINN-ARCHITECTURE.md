@@ -74,8 +74,8 @@ C4Component
 - **`AgentController`** checks the budgets before a question (a used-up budget answers 429 with
   `Retry-After`) and records the question's tokens and cost when the answer ends, however it ends.
   A Claude call that was stopped or failed is charged an estimate (`TokenTally`).
-- **`QuinnAgent`** builds the system prompt from `QuinnPersona` (company, user, what their role
-  allows), connects to `/mcp` with the user's token, lists the tools the user may use, and runs
+- **`QuinnAgent`** builds the system prompt from `QuinnPersona` (company, user, the date in the
+  user's time zone, what their role allows), connects to `/mcp` with the user's token, lists the tools the user may use, and runs
   the model through Microsoft.Extensions.AI.  `ChatClientFactory` builds the `IChatClient` for the
   configured provider with automatic function invocation, so the tool loop runs in the server.
   The rest of the agent doesn't know which model it has.
