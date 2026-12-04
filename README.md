@@ -427,7 +427,8 @@ processor, which is far slower.  The model is a setting: pull it and set `Agent:
 **Hardware.**  Ollama runs the model on an NVIDIA GPU (it also supports some AMD cards, and Apple
 Silicon on a Mac).  Without one it runs on the processor, which works but is slow.  The default
 model, `qwen3:4b-instruct`, needs about 4 GB of video memory; a larger model needs more, and the
-part that doesn't fit runs on the processor.
+part that doesn't fit runs on the processor.  Even on a GPU, Ollama answers nowhere near as fast as
+Claude, though the more powerful the GPU, the faster it is.
 
 1. **Install Ollama** from <https://ollama.com/download>: the installer on Windows and macOS, or
    `curl -fsSL https://ollama.com/install.sh | sh` on Linux.  It runs in the background and serves
