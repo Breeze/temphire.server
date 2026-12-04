@@ -161,6 +161,54 @@ React client's lets both versions run side by side, each with its own data:
 To work on the server from a client repository, change and commit in `server/` as in any clone of
 this repository, push it, and then commit the submodule's new commit in the client repository.
 
+### Running in Production
+
+The Development environment gives the server what it needs without any setup: OpenIddict's
+development certificates, plain HTTP for OAuth, the sample users on the sign-in page and Swagger UI.
+To try it as it would run anywhere else:
+
+1. **Make the two certificates** OpenIddict signs and encrypts its tokens with, as PFX files outside
+   the repository (see `OAuth:SigningCertificate` in [Configuration](#configuration)).  Self-signed
+   is fine; in PowerShell:
+
+   ```powershell
+   $dir = "$env:USERPROFILE\.temphire"; New-Item -ItemType Directory -Force $dir | Out-Null
+   $password = "choose one"
+   foreach ($c in @{ Name = 'signing'; Usage = 'DigitalSignature' }, @{ Name = 'encryption'; Usage = 'KeyEncipherment' }) {
+     $rsa = [Security.Cryptography.RSA]::Create(2048)
+     $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new(
+       "CN=TempHire $($c.Name)", $rsa, 'SHA256', [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+     $request.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509KeyUsageExtension]::new($c.Usage, $true))
+     $cert = $request.CreateSelfSigned([DateTimeOffset]::Now.AddMinutes(-5), [DateTimeOffset]::Now.AddYears(2))
+     [IO.File]::WriteAllBytes("$dir\$($c.Name).pfx", $cert.Export('Pfx', $password))
+   }
+   ```
+
+2. **Point the server at them** with environment variables, in the shell that runs it: user secrets
+   are only read in Development.
+
+   ```powershell
+   $env:OAuth__SigningCertificate__Path = "$dir\signing.pfx"
+   $env:OAuth__SigningCertificate__Password = $password
+   $env:OAuth__EncryptionCertificate__Path = "$dir\encryption.pfx"
+   $env:OAuth__EncryptionCertificate__Password = $password
+   ```
+
+3. **Run it in Production**, and open it over HTTPS: outside Development OpenIddict accepts only
+   HTTPS requests.  The `--` hands `--environment` to the server; `dotnet run` has an option of
+   that name that only sets an environment variable.
+
+   ```powershell
+   dotnet run -- --environment Production
+   ```
+
+   Then open `https://localhost:5001`.  The React client's `server.appsettings.json` listens on
+   HTTP only, so add an HTTPS URL there: `dotnet run -- --environment Production --urls
+   "https://localhost:5101;http://localhost:5100"`, then `https://localhost:5101`.
+
+The app itself comes from `wwwroot`: build it there first with the client's `npm run build:server`.
+Without the certificates the server stops at startup and says which setting is missing.
+
 ### Tests
 
 ```
@@ -1103,7 +1151,7 @@ provider, delete them and add a new initial migration (see [The database schema]
 |---|---|---|
 | `ConnectionStrings:TempHire` | `appsettings.json` | Business data |
 | `ConnectionStrings:TempHireIdentity` | `appsettings.json` | Users (ASP.NET Core Identity) — a separate database, as in the original |
-| Token signing and encryption keys | `Program.cs` | **Development certificates**, which OpenIddict creates in the current user's certificate store; outside Development the server starts only once you load real ones (`AddSigningCertificate`, `AddEncryptionCertificate`) |
+| `OAuth:SigningCertificate`, `OAuth:EncryptionCertificate` (`Path`, `Password`) | secret store or environment | OpenIddict's token keys, as PFX files.  **Required outside Development**, where the server won't start without them; in Development it uses development certificates in the current user's store instead.  Self-signed is fine; the signing key needs DigitalSignature, the encryption key KeyEncipherment (`Auth/OAuthCertificates.cs`) |
 | `OAuth:Origins` | `appsettings.json` (optional) | The server's public origins, which name the token audiences; defaults to the URLs it listens on.  Set it behind a proxy |
 | `AllowedClientOrigins` | `appsettings.json` | CORS allow-list for the client's dev server, and where the app's OAuth redirect URIs may point |
 | `AddressSuggestions:BaseUrl` | `appsettings.json` | The Photon server for [address completion](#address-completion); komoot's public one by default |
