@@ -67,7 +67,8 @@ components, the flow of a question and of a change, and why it is built that way
 - For Quinn, one of: [Ollama](https://ollama.com) with the `qwen3:4b-instruct` model, the default
   (see [Setting up Ollama](#setting-up-ollama)); or an Anthropic API key for Claude (see
   [Setting up Claude](#setting-up-claude)).  The rest of the app works without either; Quinn then
-  explains that the model isn't available.
+  explains that the model isn't available.  Ollama needs a GPU to be usable: an NVIDIA card with at
+  least 4 GB of video memory for the default model (see [Setting up Ollama](#setting-up-ollama)).
 
 ## Running it
 
@@ -422,6 +423,11 @@ processor, which is far slower.  The model is a setting: pull it and set `Agent:
 `appsettings.json` (see [Another model](#setting-up-ollama) below).
 
 ### Setting up Ollama
+
+**Hardware.**  Ollama runs the model on an NVIDIA GPU (it also supports some AMD cards, and Apple
+Silicon on a Mac).  Without one it runs on the processor, which works but is slow.  The default
+model, `qwen3:4b-instruct`, needs about 4 GB of video memory; a larger model needs more, and the
+part that doesn't fit runs on the processor.
 
 1. **Install Ollama** from <https://ollama.com/download>: the installer on Windows and macOS, or
    `curl -fsSL https://ollama.com/install.sh | sh` on Linux.  It runs in the background and serves
