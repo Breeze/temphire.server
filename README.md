@@ -266,7 +266,9 @@ An experiment in letting Quinn change data, safely: an **editor** can ask Quinn 
 existing address of a staffing resource (*Change Ann Lee's home address to 908 W Capital Way,
 Tacoma*).  Nothing else can change: no new address, no other property, no other data, except
 an existing phone number, which works the same way (see
-[Changing a phone number through Quinn](#changing-a-phone-number-through-quinn)).
+[Changing a phone number through Quinn](#changing-a-phone-number-through-quinn)).  These changes
+work well with Claude, but not with the default small Ollama model: see
+[Ollama or Claude](#ollama-or-claude).
 
 Quinn needs the person and the new address, and asks for whichever is missing.  The system prompt
 then has it make all the tool calls in one answer, so the pane's questions come after the user has
@@ -403,9 +405,21 @@ how well it uses the tools.  Asked "Who has the Test skill?" (two people have it
 - **Claude**, asked the same question, called the search tool straight away and named both people,
   with nothing like "let me look that up" in the answer.
 
-A larger local model narrows the gap, if the machine can hold it: `qwen3:8b` needs about 5 GB of
-GPU memory, so on a 4 GB card Ollama runs part of it on the processor, which is far slower.  Pick
-the model in `Agent:Ollama:Model`.
+**Changing data needs a bigger model than `qwen3:4b-instruct`.**  An address or phone number
+change takes several tool calls in the right order, and the 4B model is not good at it: it loses
+track of the steps, and it has told the user a change was saved when it never was.  Rewording the
+system prompt and the tools' messages helped only partly.  Claude handles them much better.  The
+data stays safe either way, since nothing is saved until the user clicks Confirm in the pane and
+the client reloads the record only on a save the tool reports (see
+[Changing an address through Quinn](#changing-an-address-through-quinn)), but with the small model
+believe the pane and the refreshed record, not Quinn's words.  Use it to try out questions; use
+Claude, or a larger local model, to try out changes.
+
+**A larger local model gives better results, if the hardware can hold it.**  Ollama has larger
+models with tool calling, such as `qwen3:8b`, `qwen3:14b` and `qwen3:32b`; each needs more GPU
+memory than the last (`qwen3:8b` about 5 GB), and a model that doesn't fit runs partly on the
+processor, which is far slower.  The model is a setting: pull it and set `Agent:Ollama:Model` in
+`appsettings.json` (see [Another model](#setting-up-ollama) below).
 
 ### Setting up Ollama
 
