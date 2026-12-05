@@ -14,26 +14,26 @@
 
   <ItemGroup>
     <!-- Breeze: the direct replacement for the DevForce server-side runtime. -->
-    <PackageReference Include="Anthropic" Version="13.14.0" />
+    <PackageReference Include="Anthropic" Version="13.17.0" />
     <PackageReference Include="Breeze.AspNetCore.NetCore" Version="8.0.2" />
-    <PackageReference Include="IdeaBlade.Validation" Version="0.2.0" />
+    <PackageReference Include="IdeaBlade.Validation" Version="0.2.1" />
     <PackageReference Include="Breeze.Persistence.EFCore" Version="8.0.2" />
     <!-- Breeze serializes entities with Json.NET, so MVC has to as well. -->
     <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="10.0.15" />
-    <PackageReference Include="Microsoft.Extensions.AI" Version="10.11.1" />
-    <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" Version="10.11.1" />
+    <PackageReference Include="Microsoft.Extensions.AI" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" Version="11.0.1" />
     <!-- The address suggestions' timeout and circuit breaker (Addresses/AddressSuggestionsSetup.cs),
          on Polly 8. -->
-    <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="10.11.1" />
+    <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="11.0.1" />
     <!-- Polly 7 comes with OpenIddict's HTTP integration, and declares exceptions of the same names as
          Polly 8 (TimeoutRejectedException, BrokenCircuitException).  The alias keeps its types out of
          this project's namespaces, so those names are Polly 8's; OpenIddict, compiled already, still
          loads it.  Keep the version OpenIddict's dependencies bring. -->
     <PackageReference Include="Polly" Version="7.2.4" Aliases="PollyV7" />
-    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.0" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
     <PackageReference Include="OllamaSharp" Version="5.5.2" />
-    <PackageReference Include="OpenIddict.AspNetCore" Version="7.9.0" />
-    <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.9.0" />
+    <PackageReference Include="OpenIddict.AspNetCore" Version="7.10.1" />
+    <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.10.1" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
