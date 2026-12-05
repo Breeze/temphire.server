@@ -55,4 +55,13 @@ public class OllamaOptions
 
     /// <summary>Must support tool calling, and be downloaded first: <c>ollama pull &lt;name&gt;</c>.</summary>
     public string Model { get; set; } = "qwen3:4b-instruct";
+
+    /// <summary>
+    /// The context window, in tokens: everything the model sees and writes in one call.  Set
+    /// explicitly because Ollama's default depends on the GPU's memory (4096 on a 4 GB card), and
+    /// what doesn't fit is dropped without an error.  For an editor, Quinn's prompt and tools alone
+    /// take about 3,600 tokens, so with 4096 the first search result filled the window and Ollama
+    /// dropped the start of the conversation, the system prompt and the tools with it.  A larger window takes GPU memory from the model, which makes it slower.
+    /// </summary>
+    public int ContextLength { get; set; } = 8192;
 }

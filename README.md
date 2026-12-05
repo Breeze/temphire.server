@@ -431,7 +431,7 @@ The `Agent` section of `TempHire.Server/appsettings.json` picks the model:
 "Agent": {
   "Provider": "Ollama",            // or "Claude"
   "MaxToolCalls": 8,
-  "Ollama": { "Endpoint": "http://127.0.0.1:11434", "Model": "qwen3:4b-instruct" },
+  "Ollama": { "Endpoint": "http://127.0.0.1:11434", "Model": "qwen3:4b-instruct", "ContextLength": 8192 },
   "Claude": { "Model": "claude-sonnet-5-5", "MaxTokens": 4096 }
 }
 ```
@@ -470,6 +470,15 @@ models with tool calling, such as `qwen3:8b`, `qwen3:14b` and `qwen3:32b`; each 
 memory than the last (`qwen3:8b` about 5 GB), and a model that doesn't fit runs partly on the
 processor, which is far slower.  The model is a setting: pull it and set `Agent:Ollama:Model` in
 `appsettings.json` (see [Another model](#setting-up-ollama) below).
+
+**The context window** (`Agent:Ollama:ContextLength`, in tokens) is everything the model sees and
+writes in one call.  Ollama's own default depends on the GPU's memory, 4096 on a 4 GB card, and
+what doesn't fit is dropped without an error.  Quinn's system prompt and tools alone take about
+3,600 tokens for an editor, so with 4096 the first search result filled the window, and Ollama
+dropped the start of the conversation - the system prompt and the tools with it.  Quinn then
+stopped finding people and its answers went wrong.  The server asks for 8192.  A larger window
+takes GPU memory from the model: on the 4 GB laptop GPU above, 30 of its 37 layers fit with 8192,
+and the rest run on the slower processor.
 
 ### Setting up Ollama
 
@@ -1157,7 +1166,7 @@ provider, delete them and add a new initial migration (see [The database schema]
 | `AllowedClientOrigins` | `appsettings.json` | CORS allow-list for the client's dev server, and where the app's OAuth redirect URIs may point |
 | `AddressSuggestions:BaseUrl` | `appsettings.json` | The Photon server for [address completion](#address-completion); komoot's public one by default |
 | `Agent:Provider` | `appsettings.json`, or user secrets via `Set-ClaudeApiKey.ps1` | `Ollama` (default) or `Claude` |
-| `Agent:Ollama:*`, `Agent:Claude:Model` | `appsettings.json` | Endpoint and model names |
+| `Agent:Ollama:*`, `Agent:Claude:Model` | `appsettings.json` | Endpoint, model names, and Ollama's context window (`ContextLength`); see [Ollama or Claude](#ollama-or-claude) |
 | `Agent:Claude:ApiKey` | user secrets, via `Set-ClaudeApiKey.ps1` | **Never in `appsettings.json`** |
 | `Agent:MaxToolCalls` | `appsettings.json` | Tool-calling rounds per question |
 | `Agent:Quotas` | `appsettings.json` | Per model: prices, and dollar limits per user and company per day, week and month; see [Budgets: usage and quotas](#budgets-usage-and-quotas) |
