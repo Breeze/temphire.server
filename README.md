@@ -53,6 +53,7 @@ components, the flow of a question and of a change, and why it is built that way
 - [Using a different database](#using-a-different-database)
 - [Configuration](#configuration)
 - [Layout](#layout)
+- [Working on it with an AI assistant](#working-on-it-with-an-ai-assistant)
 - [Known gaps](#known-gaps)
 - [Credits](#credits)
 
@@ -1209,6 +1210,23 @@ temphire.server/
 The `←` marks name what each part replaces in the original WPF version, in the
 [Punch repository](https://github.com/IdeaBlade/Punch/tree/master/Samples/TempHire); every ported
 file carries a doc comment naming the file it came from.
+
+## Working on it with an AI assistant
+
+Changing this server, or building one like it? [IdeaBlade
+docs](https://github.com/Breeze/ideablade-docs), from the same team, is an MCP server that gives AI
+coding assistants such as Claude Code the current documentation and code of Breeze 3, the Breeze
+.NET server, IdeaBlade Validation and TempHire itself, all three repositories. Assistants mostly
+remember Breeze 1.x and 2.x, and nothing of IdeaBlade Validation; with it, they look up the current
+API, and find the TempHire file that already does what they are about to write, as short passages
+with their source and a link.
+
+You run it yourself, in one Docker container, and a Claude Code plugin adds the skill that tells
+Claude to look things up before writing code. The Breeze 3 docs [set it up in three
+steps](https://breeze.github.io/breeze-client-v3/guide/ai-assistants#set-it-up-with-claude-code).
+
+It is not TempHire's own MCP server, which is Quinn's and lets an MCP client work with TempHire's
+data ([using it from Claude Code](#using-temphires-mcp-server-from-claude-code)).
 
 ## Known gaps
 
