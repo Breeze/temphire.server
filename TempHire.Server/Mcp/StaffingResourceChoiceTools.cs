@@ -169,19 +169,14 @@ public class StaffingResourceChoiceTools(TempHireDbContext db, IDataProtectionPr
     }
 
     /// <summary>
-    /// The user's tenant's people whose name contains <paramref name="text"/>, as search_staffing_resources
-    /// matches names: with or without the middle name.  One more than <see cref="MaxChoices"/> at most.
+    /// The people whose name contains <paramref name="text"/>, as search_staffing_resources matches
+    /// names: with or without the middle name.  One more than <see cref="MaxChoices"/> at most.  Only
+    /// the user's tenant's, by the context's query filter, as for the read tools; the update tools
+    /// check the chosen person's tenant again (<see cref="EditingTools.ResourceAsync"/>).
     /// </summary>
     private async Task<List<Match>> MatchesAsync(string text, CancellationToken cancellationToken)
     {
-        var tenantId = _db.CurrentTenantId;
-        if (tenantId is null)
-        {
-            return [];
-        }
-
         var rows = await _db.StaffingResources.AsNoTracking()
-            .Where(r => r.TenantId == tenantId)
             .Where(r => (r.FirstName + " " + r.MiddleName + " " + r.LastName).Contains(text)
                         || (r.FirstName + " " + r.LastName).Contains(text))
             // Exact matches first, so the limit never drops one.
