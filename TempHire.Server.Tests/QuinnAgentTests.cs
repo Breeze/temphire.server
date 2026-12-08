@@ -194,6 +194,36 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
     }
 
     // ------------------------------------------------------------------------------------------
+    // Scope
+    // ------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Quinn is told to help only with TempHire, whatever the user's roles, or the model writes
+    /// code, essays and the like when asked.  Whether the model keeps to it can't be tested here.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Quinn_is_told_to_help_only_with_TempHire(bool canRead, bool canEdit)
+    {
+        var prompt = QuinnPersona.SystemPrompt("Harbor Staffing", "Anna", new DateOnly(2027, 3, 1), canRead, canEdit);
+
+        Assert.Contains(QuinnPersona.Scope("Harbor Staffing"), prompt);
+    }
+
+    [Fact]
+    public async Task The_scope_reaches_the_model()
+    {
+        _model.Says("Hello.");
+
+        using var response = await PostAsync("chat", Question, "token");
+        Assert.Contains("Hello.", await response.Content.ReadAsStringAsync(_timeout.Token));
+
+        Assert.Contains("What you help with: only", _model.SystemPrompt);
+    }
+
+    // ------------------------------------------------------------------------------------------
     // The text around tool calls
     // ------------------------------------------------------------------------------------------
 
