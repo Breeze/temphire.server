@@ -132,7 +132,7 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
             };
         var result = await CallAsync(tool, arguments);
 
-        Assert.Contains("search_staffing_resources", result.GetProperty("message").GetString());
+        Assert.Contains("choose_staffing_resource", result.GetProperty("message").GetString());
         Assert.Empty(_asked);
         Assert.Equal("1 Main St", _db.Load<Address>(address.Id).Address1);
     }

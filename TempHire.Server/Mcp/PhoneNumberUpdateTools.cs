@@ -49,7 +49,8 @@ namespace TempHire.Server.Mcp;
 public class PhoneNumberUpdateTools(
     TempHireDbContext db,
     ValidationService validation,
-    IDataProtectionProvider protection)
+    IDataProtectionProvider protection,
+    ChosenPeople chosenPeople)
 {
     /// <summary>The tools in this class: for editors only (see the MCP filters in Program.cs).</summary>
     public static readonly IReadOnlySet<string> Names = new HashSet<string>
@@ -60,6 +61,7 @@ public class PhoneNumberUpdateTools(
     private readonly TempHireDbContext _db = db;
     private readonly ValidationService _validation = validation;
     private readonly IDataProtectionProvider _protection = protection;
+    private readonly ChosenPeople _chosenPeople = chosenPeople;
 
     // ------------------------------------------------------------------------------------------
     // The tools, as MCP sees them
@@ -86,7 +88,7 @@ public class PhoneNumberUpdateTools(
     public Task<object> ChoosePhoneNumberToUpdate(
         McpServer server,
         RequestContext<CallToolRequestParams> context,
-        [Description("The staffing resource's id, from search_staffing_resources or get_staffing_resource")] Guid staffingResourceId,
+        [Description("The staffing resource's id, from choose_staffing_resource")] Guid staffingResourceId,
         [Description("The new number, from format_phone_number")] string number,
         [Description("The phone number type the user named, e.g. 'home' or 'mobile'; leave out if they named none")] string phoneNumberType = null,
         CancellationToken cancellationToken = default) =>
@@ -371,6 +373,9 @@ public class PhoneNumberUpdateTools(
                           "Start again with choose_phone_number_to_update."
             };
         }
+
+        // The change is done: the next one asks whom again.
+        _chosenPeople.ForgetAll(user, tenantId);
 
         return new
         {

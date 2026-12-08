@@ -317,6 +317,10 @@ var mcpToolJson = new System.Text.Json.JsonSerializerOptions(ModelContextProtoco
     Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
 };
 
+// Whom the user picked for a name, so a change that takes two messages doesn't ask twice: see ChosenPeople.
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<ChosenPeople>();
+
 builder.Services
     .AddMcpServer(options =>
     {
@@ -324,14 +328,17 @@ builder.Services
         options.ServerInstructions =
             "Staffing data of the signed-in user's company: staffing resources with their " +
             "addresses, phone numbers, rates (US dollars), skills and work history.  Read-only, except " +
-            "that an editor can change an existing address or phone number of a staffing resource, each in " +
-            "three steps: choose_address_to_update, complete_address, update_staffing_resource_address; " +
-            "format_phone_number, choose_phone_number_to_update, update_staffing_resource_phone_number.  The " +
+            "that an editor can change an existing address or phone number of a staffing resource: first " +
+            "choose_staffing_resource, then three steps: choose_address_to_update, complete_address, " +
+            "update_staffing_resource_address; format_phone_number, choose_phone_number_to_update, " +
+            "update_staffing_resource_phone_number.  The " +
             "user picks and confirms in the client (elicitation); nothing changes without their confirmation.";
     })
     .WithHttpTransport(options => options.Stateless = true)
     .WithTools<StaffingTools>(mcpToolJson)
-    // The address and phone number updates, for editors: see AddressUpdateTools, PhoneNumberUpdateTools.
+    // The address and phone number updates, for editors: the person first (StaffingResourceChoiceTools),
+    // then AddressUpdateTools or PhoneNumberUpdateTools.
+    .WithTools<StaffingResourceChoiceTools>(mcpToolJson)
     .WithTools<AddressUpdateTools>(mcpToolJson)
     .WithTools<PhoneNumberUpdateTools>(mcpToolJson)
     // Who may use which tool: readers and editors read, only editors change an address or phone number.

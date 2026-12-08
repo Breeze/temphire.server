@@ -100,9 +100,9 @@ C4Component
   Container_Boundary(server, "TempHire server") {
     Component(tokens, "Token checks", "OpenIddict validation, AudienceCheck", "A valid token issued for /mcp, else 401 pointing at the resource metadata")
     Component(mcp, "MCP server at /mcp", "MCP C# SDK, streamable HTTP, stateless", "McpAccessRules: Editor or Reader to call tools; update tools listed and callable for editors only")
-    Component(write, "Address update tools", "AddressUpdateTools, McpUserInput", "choose_address_to_update, complete_address, update_staffing_resource_address; the user picks and confirms by elicitation")
+    Component(write, "Address update tools", "StaffingResourceChoiceTools, AddressUpdateTools, McpUserInput", "choose_staffing_resource first (the user picks or confirms the person), then choose_address_to_update, complete_address, update_staffing_resource_address; the user picks and confirms by elicitation")
     Component(read, "Read tools", "StaffingTools, EF Core LINQ", "search_staffing_resources, get_staffing_resource, list_skills, rate_statistics, count_by_location, search_work_history")
-    Component(writePhone, "Phone number update tools", "PhoneNumberUpdateTools, PhoneNumberFormatter", "format_phone_number, choose_phone_number_to_update, update_staffing_resource_phone_number; the new number checked with the phone number rules and written as (206) 555-1234 first")
+    Component(writePhone, "Phone number update tools", "PhoneNumberUpdateTools, PhoneNumberFormatter", "After choose_staffing_resource: format_phone_number, choose_phone_number_to_update, update_staffing_resource_phone_number; the new number checked with the phone number rules and written as (206) 555-1234 first")
     Component(save, "Save interceptor", "TempHirePersistenceManager", "Editor check, audit, row version, validation, as for any client save; phone numbers as (206) 555-1234")
     %% An empty, invisible cell, so that no line runs through a box
     Component(gap, "", "", "")
@@ -212,10 +212,14 @@ sequenceDiagram
 *"Change Ann Lee's home address to 908 W Capital Way, Tacoma"*, asked by an editor.  The budget
 check, the connection and the token checks are as in the question above (steps 3 and 5-7) and
 left out here, and so is each tool result going back to the model; for an editor the tool list
-includes the three address update tools (and the three phone number update tools).  A phone
-number change goes much the same way, but starts with `format_phone_number`, which checks and
-formats the new number in the server, with no call to Photon; only a valid number goes on to
-`choose_phone_number_to_update`, which asks the user which phone number if needed.
+includes `choose_staffing_resource`, the three address update tools and the three phone number
+update tools.  Every change starts with `choose_staffing_resource`: several people of that name,
+and the user picks one; one who matches only part of the name (*Nancy*), and the user confirms
+them; a full name that fits one person, as here, asks nothing.  Only then does Quinn ask for the
+new address or number, if the user hasn't given it.  A phone number change goes much the same way,
+but after the person comes `format_phone_number`, which checks and formats the new number in the
+server, with no call to Photon; only a valid number goes on to `choose_phone_number_to_update`,
+which asks the user which phone number if needed.
 
 ```mermaid
 sequenceDiagram
@@ -233,7 +237,7 @@ sequenceDiagram
   C->>A: POST api/agent/chat<br/>(user's token)
   A->>Q: Ask
   Q->>L: System prompt,<br/>conversation, tools
-  L-->>Q: Find the person, then<br/>choose_address_to_update
+  L-->>Q: choose_staffing_resource,<br/>then choose_address_to_update
   Q->>W: tools/call
   Note over W: One home address: no question.<br/>None named, or several: the user picks, as below
   W-->>Q: The address id
