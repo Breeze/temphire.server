@@ -253,6 +253,11 @@ Ask Quinn about their name, and they tell you where it comes from: *Punch*, the 
 after the Hindi *panch*, five, for its five ingredients, and TempHire began on IdeaBlade's Punch
 framework.  *Quinn* comes from the Latin *quinque*, five as well.
 
+Quinn sticks to that: ask for a Hello World program, a poem or the capital of France, and they
+say kindly that they can only help with the company's staffing data.  The rule is in the system
+prompt (`QuinnPersona.Scope`), not in a filter on the words of the question or answer, which
+would only guess; a small local model keeps to it less reliably than Claude.
+
 ### How it works
 
 Everything runs in this server, behind the same sign-in as the rest of the app.  (The same, as
