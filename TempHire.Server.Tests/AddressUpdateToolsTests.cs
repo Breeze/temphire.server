@@ -200,6 +200,37 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
         Assert.True(cancelled.GetProperty("cancelled").GetBoolean());
     }
 
+    [Fact]
+    public async Task No_match_asks_the_user_to_check_the_address()
+    {
+        var result = await CallAsync("complete_address", new { address = "908 Nowhere Lane" });
+
+        Assert.False(result.GetProperty("found").GetBoolean());
+        Assert.False(result.TryGetProperty("serviceUnavailable", out _));
+        Assert.Contains("found no U.S. address", result.GetProperty("message").GetString());
+    }
+
+    /// <summary>
+    /// Photon down isn't "no match": the user hears that the address service couldn't be reached,
+    /// why, and to contact the administrator, not to check an address that may be right.
+    /// </summary>
+    [Fact]
+    public async Task An_unreachable_address_service_is_reported_as_such()
+    {
+        _photon.Status = HttpStatusCode.ServiceUnavailable;
+
+        var result = await CallAsync("complete_address", new { address = "908 W Capital Way, Tacoma WA" });
+
+        Assert.False(result.GetProperty("found").GetBoolean());
+        Assert.True(result.GetProperty("serviceUnavailable").GetBoolean());
+        Assert.Equal("Photon at photon.komoot.io answered 503 (Service Unavailable).", result.GetProperty("reason").GetString());
+        var message = result.GetProperty("message").GetString();
+        Assert.Contains("couldn't be reached (Photon at photon.komoot.io answered 503 (Service Unavailable).)", message);
+        Assert.Contains("contact their administrator", message);
+        Assert.DoesNotContain("found no U.S. address", message);
+        Assert.Empty(_asked);
+    }
+
     // ------------------------------------------------------------------------------------------
     // Step 3: check, confirm and save
     // ------------------------------------------------------------------------------------------

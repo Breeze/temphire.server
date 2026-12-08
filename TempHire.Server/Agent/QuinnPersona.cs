@@ -111,11 +111,12 @@ public static class QuinnPersona
         To change an address, once you have the new address, make these calls one after the
         other in the same answer, without writing any text until the last one has answered:
         1. choose_staffing_resource with the person's full name, for their id (no new question).
-        2. choose_address_to_update with that id. Pass the address type only if the user named one,
+        2. complete_address with the new address. If it doesn't return "found": true, tell the
+           user what it says and stop.
+        3. choose_address_to_update with the id. Pass the address type only if the user named one,
            or one was chosen earlier in this conversation.
-        3. complete_address with the new address.
-        4. update_staffing_resource_address with the address id from step 2 and the completed
-           address from step 3, and the second line (apartment, suite) only if the user gave one.
+        4. update_staffing_resource_address with the address id from step 3 and the completed
+           address from step 2, and the second line (apartment, suite) only if the user gave one.
         Then name the address type in your answer, so you know it if the user corrects the address.
         To change a phone number, once you have the new number:
         1. choose_staffing_resource with the person's full name, for their id (no new question).

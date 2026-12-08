@@ -25,10 +25,12 @@ namespace TempHire.Server.Mcp;
 ///
 /// <para>Three tools, called in turn:</para>
 /// <list type="number">
+///   <item><c>complete_address</c>: the new address, completed by the address service (Photon).
+///   If several addresses match, the user picks one, or cancels and gives a corrected address.
+///   First, like <c>format_phone_number</c>: an address that can't be completed, or an address
+///   service that can't be reached, ends the change before the user picks which address.</item>
 ///   <item><c>choose_address_to_update</c>: which of the person's addresses.  If the user named
 ///   none and the person has several, or named one the person doesn't have, the user picks one.</item>
-///   <item><c>complete_address</c>: the new address, completed by the address service (Photon).
-///   If several addresses match, the user picks one, or cancels and gives a corrected address.</item>
 ///   <item><c>update_staffing_resource_address</c>: checks the change, shows the user the
 ///   current and the new address, and saves it only once the user confirms.</item>
 /// </list>
@@ -84,7 +86,8 @@ public class AddressUpdateTools(
     // ------------------------------------------------------------------------------------------
 
     [McpServerTool(Name = "choose_address_to_update", Title = "Choose the address to update", ReadOnly = true)]
-    [Description("Step 1 of changing an address (editors only): which of a staffing resource's existing " +
+    [Description("Step 2 of changing an address (editors only), once complete_address has completed the new " +
+                 "address: which of a staffing resource's existing " +
                  "addresses to change. Pass the address type if the user named one (home, work, mailing...). " +
                  "If they named none and the person has several, or named one the person doesn't have, the app " +
                  "asks the user to pick. Returns the address id and the current address, or that the user cancelled.")]
@@ -97,10 +100,12 @@ public class AddressUpdateTools(
         Run(server, context, _protection, input => ChooseAddressAsync(context.User, input, staffingResourceId, addressType, cancellationToken));
 
     [McpServerTool(Name = "complete_address", Title = "Complete an address", ReadOnly = true, OpenWorld = true)]
-    [Description("Step 2 of changing an address (editors only): completes the new address the user gave with " +
+    [Description("Step 1 of changing an address (editors only), before choosing which address: completes the " +
+                 "new address the user gave with " +
                  "the address service, as one line, e.g. '908 W Capital Way, Tacoma, WA 98401'. If several " +
                  "addresses match, the app asks the user to pick one. Returns the completed address (street, city, " +
-                 "state, ZIP code), that none matched, or that the user cancelled because none was right.")]
+                 "state, ZIP code), that none matched, that the address service couldn't be reached, or that the " +
+                 "user cancelled because none was right.")]
     public Task<object> CompleteAddress(
         McpServer server,
         RequestContext<CallToolRequestParams> context,
@@ -131,7 +136,7 @@ public class AddressUpdateTools(
             cancellationToken));
 
     // ------------------------------------------------------------------------------------------
-    // Step 1: which address
+    // Step 2: which address
     // ------------------------------------------------------------------------------------------
 
     /// <summary>The address to change: the one named, the only one, or the one the user picks.</summary>
@@ -195,16 +200,20 @@ public class AddressUpdateTools(
             addressId = chosen.Id,
             addressType = chosen.TypeDisplayName,
             currentAddress = chosen.Text,
-            next = "Nothing is changed yet. Call complete_address now with the new address the user gave; " +
-                   "ask for it only if they haven't given one."
+            next = "Nothing is changed yet. If complete_address has returned the completed address in this answer, " +
+                   "call update_staffing_resource_address now with this address id and that address; it asks the " +
+                   "user to confirm. Otherwise call complete_address with the new address the user gave first."
         };
     }
 
     // ------------------------------------------------------------------------------------------
-    // Step 2: complete the new address
+    // Step 1: complete the new address
     // ------------------------------------------------------------------------------------------
 
-    /// <summary>The address the user gave, completed by Photon; the user picks if several match.</summary>
+    /// <summary>
+    /// The address the user gave, completed by Photon; the user picks if several match.  If Photon
+    /// failed, the result says so, with the reason, rather than that no address matched.
+    /// </summary>
     internal async Task<object> CompleteAddressAsync(
         ClaimsPrincipal user, IUserInput input, string address, CancellationToken cancellationToken)
     {
@@ -215,7 +224,23 @@ public class AddressUpdateTools(
 
         var text = (address ?? "").Trim();
         var states = await _db.States.AsNoTracking().ToListAsync(cancellationToken);
-        var candidates = Complete(await _suggester.SuggestAsync(text, cancellationToken), states);
+        var suggestions = await _suggester.TrySuggestAsync(text, cancellationToken);
+
+        // Photon failed: not the user's address but the service, so don't send the user to check it.
+        if (!suggestions.Answered)
+        {
+            return new
+            {
+                found = false,
+                serviceUnavailable = true,
+                message = "The address service couldn't be reached, so the address can't be completed or changed now. " +
+                          $"Nothing was changed. Tell the user exactly this: the address service couldn't be reached ({suggestions.Failure}) " +
+                          "Ask them to contact their administrator. Don't ask them to check the address, and don't retry.",
+                reason = suggestions.Failure
+            };
+        }
+
+        var candidates = Complete(suggestions.Addresses, states);
 
         if (candidates.Count == 0)
         {
@@ -260,9 +285,9 @@ public class AddressUpdateTools(
             attribution = AddressController.Attribution,
             next = completed.Zipcode is null
                 ? "The address service has no ZIP code for it: ask the user for it before updating."
-                : "Nothing is changed yet. If choose_address_to_update hasn't returned an address id in this answer, " +
-                  "call choose_staffing_resource with the person's full name now, then choose_address_to_update. " +
-                  "Then call update_staffing_resource_address; it asks the user to confirm."
+                : "Nothing is changed yet. If choose_staffing_resource hasn't returned the person's id in this answer, " +
+                  "call it with the person's full name now. Then call choose_address_to_update, then " +
+                  "update_staffing_resource_address with this completed address; it asks the user to confirm."
         };
     }
 

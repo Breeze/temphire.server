@@ -155,8 +155,10 @@ public abstract class EditingToolsTestHost : IAsyncLifetime
     {
         public string Answer { get; set; } = """{"type":"FeatureCollection","features":[]}""";
 
+        public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Answer) });
+            Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent(Answer) });
     }
 
     /// <summary>Signs every request in as anna@harbor.test, in the role its header names.</summary>
