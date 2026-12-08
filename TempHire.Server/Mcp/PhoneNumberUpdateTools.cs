@@ -86,7 +86,7 @@ public class PhoneNumberUpdateTools(
     public Task<object> ChoosePhoneNumberToUpdate(
         McpServer server,
         RequestContext<CallToolRequestParams> context,
-        [Description("The staffing resource's id, from search_staffing_resources or get_staffing_resource")] Guid staffingResourceId,
+        [Description("The staffing resource's id, from choose_staffing_resource")] Guid staffingResourceId,
         [Description("The new number, from format_phone_number")] string number,
         [Description("The phone number type the user named, e.g. 'home' or 'mobile'; leave out if they named none")] string phoneNumberType = null,
         CancellationToken cancellationToken = default) =>

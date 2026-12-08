@@ -9,14 +9,14 @@ namespace TempHire.Server.Mcp;
 /// <summary>
 /// What the MCP tools that change data share: the address update (<see cref="AddressUpdateTools"/>)
 /// and the phone number update (<see cref="PhoneNumberUpdateTools"/>).  Both work the same way -
-/// choose what to change, prepare the new value, then check, confirm and save - and both are for
-/// editors only.
+/// choose the person (<see cref="StaffingResourceChoiceTools"/>), choose what to change, prepare
+/// the new value, then check, confirm and save - and all are for editors only.
 /// </summary>
 internal static class EditingTools
 {
     /// <summary>All the tools that change data: for editors only (see <see cref="McpAccessRules"/>).</summary>
     public static readonly IReadOnlySet<string> Names =
-        new HashSet<string>(AddressUpdateTools.Names.Concat(PhoneNumberUpdateTools.Names));
+        new HashSet<string>(StaffingResourceChoiceTools.Names.Concat(AddressUpdateTools.Names).Concat(PhoneNumberUpdateTools.Names));
 
     public const string NotAnEditor =
         "Access denied: only editors can make changes, and this user can only read the staffing data. " +
@@ -29,8 +29,8 @@ internal static class EditingTools
     /// </summary>
     public const string UnknownResource =
         "No staffing resource with that id was found: the id is wrong, which doesn't mean the person doesn't exist. " +
-        "Nothing was changed. Don't tell the user or ask them anything: call search_staffing_resources now with the " +
-        "person's name, from the conversation, and go on with the id it returns.";
+        "Nothing was changed. Don't tell the user or ask them anything: call choose_staffing_resource now with the " +
+        "person's full name, from the conversation, and go on with the id it returns.";
 
     public const string CannotAsk =
         "This MCP client can't ask the user to choose or confirm, so nothing can be changed from it. " +

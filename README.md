@@ -325,13 +325,22 @@ an existing phone number, which works the same way (see
 work well with Claude, but not with the default small Ollama model: see
 [Ollama or Claude](#ollama-or-claude).
 
-Quinn needs the person and the new address, and asks for whichever is missing.  The system prompt
-then has it make all the tool calls in one answer, so the pane's questions come after the user has
-given both: the conversation comes back without earlier answers' tool calls, so the ids they
-returned are gone by the next message.  It also tells Quinn to leave the choices and the
-confirmation to the tools, rather than ask in its own text.  A tool given an unknown person id
-says to look the person up by name and go on, rather than only that nobody was found (the phone
-number tools do the same).
+**The person comes first.**  Whatever else the user said, Quinn starts with
+`choose_staffing_resource` and the name the user gave (`StaffingResourceChoiceTools`, shared with
+the phone number change).  Nobody of that name: Quinn says so and asks who they meant, without
+asking for the new address.  Several people (*Nancy*, and there are two): the pane shows them as
+radio buttons, with the city of each one's primary address to tell two of one name apart.  One
+person who matches only part of the name: the pane asks *Do you mean Nancy Davolio (Seattle, WA)?*,
+with Confirm and Cancel.  A full name that fits one person asks nothing.
+
+Then Quinn asks for the new address if the user hasn't given it, naming the person in full.  With
+the address, the system prompt has it make all the remaining tool calls in one answer, starting
+again with `choose_staffing_resource` and that full name: the conversation comes back without
+earlier answers' tool calls, so the ids they returned are gone by the next message, and the full
+name finds the person again without asking the user twice.  The prompt also tells Quinn to leave
+the choices and the confirmation to the tools, rather than ask in its own text.  A tool given an
+unknown person id says to choose the person again by name and go on, rather than only that nobody
+was found (the phone number tools do the same).
 
 1. **Which address.**  `choose_address_to_update` takes the person and the address type, if the
    user named one.  If they named none and the person has several addresses, or named one the
@@ -369,7 +378,7 @@ then.  Claude Code and other MCP clients that support elicitation ask the user i
 
 **What the update checks, whatever the model passes** (`AddressUpdateTools`):
 
-- **An editor.**  `McpAccessRules` leaves the three tools out of the tool list for anyone else, so
+- **An editor.**  `McpAccessRules` leaves these tools (and `choose_staffing_resource`) out of the tool list for anyone else, so
   the model isn't offered them, and refuses their calls; the tools check the role again.
 - **The right company.**  The staffing resource and the address belong to the user's tenant: the
   query filter already sees to that, and the tools check the rows' tenant as well.
@@ -401,11 +410,12 @@ no update behind it, took the change back on the next question.
 
 An **editor** can also ask Quinn to change an existing phone number of a staffing resource
 (*Change Ann Lee's mobile number to 253.555.0147*), in three steps like the address's, with the
-same checks (`PhoneNumberUpdateTools`; what the two share is in `Mcp/EditingTools.cs`).  The order
-differs: the new number comes first.  A phone number needs no address service, and one the rules
-refuse is no change at all, so the user isn't asked which phone number to change until the new one
-is valid.  (An address is completed after it is chosen, since the address service may need the
-user to pick a match.)
+same checks (`PhoneNumberUpdateTools`; what the two share is in `Mcp/EditingTools.cs`).  The
+person comes first here too, with `choose_staffing_resource`, before Quinn asks for the new
+number.  After that the order differs: the new number comes before the choice of phone number.  A
+phone number needs no address service, and one the rules refuse is no change at all, so the user
+isn't asked which phone number to change until the new one is valid.  (An address is completed
+after it is chosen, since the address service may need the user to pick a match.)
 
 1. **The new number, checked and formatted.**  `format_phone_number` checks the number against the
    phone number's rules in the validation metadata (`PHONE_NUMBER_FORMAT`, the rules the clients

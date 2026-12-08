@@ -89,7 +89,7 @@ public class AddressUpdateTools(
     public Task<object> ChooseAddressToUpdate(
         McpServer server,
         RequestContext<CallToolRequestParams> context,
-        [Description("The staffing resource's id, from search_staffing_resources or get_staffing_resource")] Guid staffingResourceId,
+        [Description("The staffing resource's id, from choose_staffing_resource")] Guid staffingResourceId,
         [Description("The address type the user named, e.g. 'home' or 'work'; leave out if they named none")] string addressType = null,
         CancellationToken cancellationToken = default) =>
         Run(server, context, _protection, input => ChooseAddressAsync(context.User, input, staffingResourceId, addressType, cancellationToken));
@@ -259,7 +259,7 @@ public class AddressUpdateTools(
             next = completed.Zipcode is null
                 ? "The address service has no ZIP code for it: ask the user for it before updating."
                 : "Nothing is changed yet. If choose_address_to_update hasn't returned an address id in this answer, " +
-                  "call search_staffing_resources with the person's name now, then choose_address_to_update. " +
+                  "call choose_staffing_resource with the person's full name now, then choose_address_to_update. " +
                   "Then call update_staffing_resource_address; it asks the user to confirm."
         };
     }

@@ -69,6 +69,7 @@ public abstract class EditingToolsTestHost : IAsyncLifetime
         builder.Services.AddMcpServer()
             .WithHttpTransport(o => o.Stateless = true)
             .WithTools<StaffingTools>()
+            .WithTools<StaffingResourceChoiceTools>()
             .WithTools<AddressUpdateTools>()
             .WithTools<PhoneNumberUpdateTools>()
             .WithTempHireAccessRules();

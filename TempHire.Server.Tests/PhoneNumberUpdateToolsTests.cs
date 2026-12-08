@@ -284,7 +284,7 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
 
         var names = (await client.ListToolsAsync()).Select(t => t.Name).ToHashSet();
 
-        Assert.Superset(AddressUpdateTools.Names.Concat(PhoneNumberUpdateTools.Names).ToHashSet(), names);
+        Assert.Superset(StaffingResourceChoiceTools.Names.Concat(AddressUpdateTools.Names).Concat(PhoneNumberUpdateTools.Names).ToHashSet(), names);
     }
 
     // ------------------------------------------------------------------------------------------
