@@ -335,9 +335,12 @@ with Confirm and Cancel.  A full name that fits one person asks nothing.
 
 Then Quinn asks for the new address if the user hasn't given it, naming the person in full.  With
 the address, the system prompt has it make all the remaining tool calls in one answer, starting
-again with `choose_staffing_resource` and that full name: the conversation comes back without
-earlier answers' tool calls, so the ids they returned are gone by the next message, and the full
-name finds the person again without asking the user twice.  The prompt also tells Quinn to leave
+again with `choose_staffing_resource`: the conversation comes back without earlier answers' tool
+calls, so the ids they returned are gone by the next message.  The prompt asks for the full name
+there, but the model doesn't always pass it (it passed *Li* again, and the user had to pick the
+same person twice), so the server remembers whom the user picked or confirmed for a name
+(`ChosenPeople`): per user, for 15 minutes, until a change is saved or the user cancels.  The
+same name again finds that person without a question.  The prompt also tells Quinn to leave
 the choices and the confirmation to the tools, rather than ask in its own text.  A tool given an
 unknown person id says to choose the person again by name and go on, rather than only that nobody
 was found (the phone number tools do the same).

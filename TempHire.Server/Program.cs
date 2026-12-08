@@ -317,6 +317,10 @@ var mcpToolJson = new System.Text.Json.JsonSerializerOptions(ModelContextProtoco
     Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
 };
 
+// Whom the user picked for a name, so a change that takes two messages doesn't ask twice: see ChosenPeople.
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<ChosenPeople>();
+
 builder.Services
     .AddMcpServer(options =>
     {

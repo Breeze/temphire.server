@@ -66,6 +66,8 @@ public abstract class EditingToolsTestHost : IAsyncLifetime
         builder.Services.AddAuthorization(o => o.AddTempHirePolicies());
 
         // The MCP server as Program.cs sets it up.
+        builder.Services.AddMemoryCache();
+        builder.Services.AddSingleton<ChosenPeople>();
         builder.Services.AddMcpServer()
             .WithHttpTransport(o => o.Stateless = true)
             .WithTools<StaffingTools>()

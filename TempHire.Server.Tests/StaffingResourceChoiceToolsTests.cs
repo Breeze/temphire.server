@@ -102,6 +102,75 @@ public sealed class StaffingResourceChoiceToolsTests : EditingToolsTestHost
         Assert.Contains("Nancy Davolio (Seattle, WA)", Choices(Assert.Single(_asked)).Select(c => c.Title));
     }
 
+    /// <summary>
+    /// The change's second message: the model calls the tool again, with the same partial name
+    /// rather than the full name it wrote, and the user isn't asked again.
+    /// </summary>
+    [Fact]
+    public async Task The_users_choice_for_a_name_is_not_asked_again()
+    {
+        var davolio = Person("Nancy", "Davolio");
+        var smith = Person("Nancy", "Smith");
+        _db.Store(davolio, smith);
+        _user = question => Choose(question, smith.Id.ToString());
+        await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+        _user = _ => throw new InvalidOperationException("Asked again.");
+
+        var result = await CallAsync("choose_staffing_resource", new { name = " Nancy " });
+
+        Assert.Equal(smith.Id, result.GetProperty("staffingResourceId").GetGuid());
+        Assert.Single(_asked);
+    }
+
+    [Fact]
+    public async Task A_confirmed_person_is_not_asked_again()
+    {
+        var nancy = Person("Nancy", "Davolio");
+        _db.Store(nancy);
+        _user = _ => new ElicitResult { Action = "accept", Content = new Dictionary<string, JsonElement>() };
+        await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+
+        var result = await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+
+        Assert.Equal(nancy.Id, result.GetProperty("staffingResourceId").GetGuid());
+        Assert.Single(_asked);
+    }
+
+    [Fact]
+    public async Task A_cancelled_question_is_asked_again()
+    {
+        _db.Store(Person("Nancy", "Davolio"), Person("Nancy", "Smith"));
+        _user = _ => new ElicitResult { Action = "cancel" };
+        await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+
+        await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+
+        Assert.Equal(2, _asked.Count);
+    }
+
+    /// <summary>Once a change is saved, "Update Nancy's phone number" may mean another Nancy: asked again.</summary>
+    [Fact]
+    public async Task A_saved_change_forgets_the_choice()
+    {
+        var (_, address, _) = _db.StoreValidResource();
+        var smith = Person("Nancy", "Smith");
+        var resource = _db.Load<StaffingResource>(address.StaffingResourceId);
+        _db.Store(smith);
+        // "Nancy" matches Nancy Smith only; Ann Lee is the one whose address changes.
+        _user = _ => new ElicitResult { Action = "accept", Content = new Dictionary<string, JsonElement>() };
+        await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+
+        var updated = await CallAsync("update_staffing_resource_address", new
+        {
+            staffingResourceId = resource.Id, addressId = address.Id,
+            address1 = "500 Pine St", city = "Seattle", state = "WA", zipcode = "98101"
+        });
+        Assert.True(updated.GetProperty("updated").GetBoolean());
+        await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+
+        Assert.Equal(3, _asked.Count);
+    }
+
     [Fact]
     public async Task No_match_asks_nothing_and_says_so()
     {

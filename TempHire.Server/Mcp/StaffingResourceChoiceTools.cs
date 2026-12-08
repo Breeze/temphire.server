@@ -24,14 +24,16 @@ namespace TempHire.Server.Mcp;
 ///   <item>Several match: the user picks one of them.</item>
 ///   <item>One matches part of the name: the user confirms that it is the person they meant.</item>
 ///   <item>One matches the full name exactly: no question.  The user named the person in full, or
-///   an earlier answer did after the user confirmed them; as the tool calls of earlier answers are
-///   not in the conversation, the model calls this again with that full name for the next step,
-///   and the user isn't asked twice.  (The update itself still shows the person's name when the
-///   user confirms the change.)</item>
+///   an earlier answer did after the user confirmed them.  (The update itself still shows the
+///   person's name when the user confirms the change.)</item>
+///   <item>The user already picked or confirmed someone for this name, recently, and no change has
+///   been saved since (<see cref="ChosenPeople"/>): that person, no question.  The tool calls of
+///   earlier answers are not in the conversation, so the model calls this again in the answer
+///   after the user gives the new value, and may pass the same partial name.</item>
 /// </list>
 /// </summary>
 [McpServerToolType]
-public class StaffingResourceChoiceTools(TempHireDbContext db, IDataProtectionProvider protection)
+public class StaffingResourceChoiceTools(TempHireDbContext db, IDataProtectionProvider protection, ChosenPeople chosenPeople)
 {
     /// <summary>The tools in this class: for editors only (see the MCP filters in Program.cs).</summary>
     public static readonly IReadOnlySet<string> Names = new HashSet<string> { "choose_staffing_resource" };
@@ -41,6 +43,7 @@ public class StaffingResourceChoiceTools(TempHireDbContext db, IDataProtectionPr
 
     private readonly TempHireDbContext _db = db;
     private readonly IDataProtectionProvider _protection = protection;
+    private readonly ChosenPeople _chosenPeople = chosenPeople;
 
     [McpServerTool(Name = "choose_staffing_resource", Title = "Choose the staffing resource to change", ReadOnly = true)]
     [Description("First step of changing an address or phone number (editors only), before asking for or checking " +
@@ -98,6 +101,14 @@ public class StaffingResourceChoiceTools(TempHireDbContext db, IDataProtectionPr
             };
         }
 
+        // Already answered for this name, earlier in the change: not asked again.
+        var tenantId = _db.CurrentTenantId;
+        if (_chosenPeople.Recall(user, tenantId, text) is { } earlier
+            && candidates.FirstOrDefault(c => c.Id == earlier) is { } remembered)
+        {
+            return ChosenPerson(remembered);
+        }
+
         var fingerprint = McpUserInput.Fingerprint(text, candidates.Select(c => c.Id));
         Match chosen;
         if (candidates.Count == 1)
@@ -106,6 +117,7 @@ public class StaffingResourceChoiceTools(TempHireDbContext db, IDataProtectionPr
             chosen = answer.IsAccepted ? candidates[0] : null;
             if (chosen is null)
             {
+                _chosenPeople.Forget(user, tenantId, text);
                 return new
                 {
                     chosen = false,
@@ -124,6 +136,7 @@ public class StaffingResourceChoiceTools(TempHireDbContext db, IDataProtectionPr
             chosen = Chosen(answer) is { } id ? candidates.FirstOrDefault(c => c.Id.ToString() == id) : null;
             if (chosen is null)
             {
+                _chosenPeople.Forget(user, tenantId, text);
                 return new
                 {
                     chosen = false,
@@ -133,6 +146,7 @@ public class StaffingResourceChoiceTools(TempHireDbContext db, IDataProtectionPr
             }
         }
 
+        _chosenPeople.Remember(user, tenantId, text, chosen.Id);
         return ChosenPerson(chosen);
     }
 
