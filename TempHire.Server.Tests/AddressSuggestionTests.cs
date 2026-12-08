@@ -78,19 +78,43 @@ public sealed class AddressSuggestionTests : IDisposable
         Assert.Single(_photon.Requests);
     }
 
-    /// <summary>A failure gives no suggestions, and isn't kept: the next keystroke asks again.</summary>
+    /// <summary>
+    /// A failure gives no suggestions, says what went wrong (for Quinn, which tells the user), and
+    /// isn't kept: the next keystroke asks again.
+    /// </summary>
     [Fact]
     public async Task A_failure_gives_no_suggestions_and_is_not_cached()
     {
         var suggester = NewSuggester();
         _photon.Status = HttpStatusCode.ServiceUnavailable;
 
-        Assert.Empty(await suggester.SuggestAsync("908 Capital", CancellationToken.None));
+        var unavailable = await suggester.TrySuggestAsync("908 Capital", CancellationToken.None);
+        Assert.Empty(unavailable.Addresses);
+        Assert.False(unavailable.Answered);
+        Assert.Equal("Photon at photon.komoot.io answered 503 (Service Unavailable).", unavailable.Failure);
+
         _photon.Answer = "not json";
         _photon.Status = HttpStatusCode.OK;
-        Assert.Empty(await suggester.SuggestAsync("908 Capital", CancellationToken.None));
+        var garbled = await suggester.TrySuggestAsync("908 Capital", CancellationToken.None);
+        Assert.Empty(garbled.Addresses);
+        Assert.Equal("Photon at photon.komoot.io gave an answer that isn't Photon's.", garbled.Failure);
 
-        Assert.Equal(2, _photon.Requests.Count);
+        _photon.Fail = new HttpRequestException("No such host is known. (photon.komoot.io:443)");
+        var unreachable = await suggester.TrySuggestAsync("908 Capital", CancellationToken.None);
+        Assert.Equal("Photon at photon.komoot.io couldn't be reached: No such host is known. (photon.komoot.io:443)", unreachable.Failure);
+
+        Assert.Equal(3, _photon.Requests.Count);
+    }
+
+    /// <summary>An answer with no match is an answer: no failure to report.</summary>
+    [Fact]
+    public async Task No_match_is_not_a_failure()
+    {
+        var found = await NewSuggester().TrySuggestAsync("908 Nowhere", CancellationToken.None);
+
+        Assert.Empty(found.Addresses);
+        Assert.True(found.Answered);
+        Assert.Null(found.Failure);
     }
 
     /// <summary>
@@ -122,7 +146,9 @@ public sealed class AddressSuggestionTests : IDisposable
         var suggester = NewSuggester(new() { ["AddressSuggestions:Timeout"] = "00:00:00.2" });
         var timer = System.Diagnostics.Stopwatch.StartNew();
 
-        Assert.Empty(await suggester.SuggestAsync("908 Capital", CancellationToken.None));
+        var late = await suggester.TrySuggestAsync("908 Capital", CancellationToken.None);
+        Assert.Empty(late.Addresses);
+        Assert.Equal("Photon at photon.komoot.io didn't answer within 0.2 seconds.", late.Failure);
         Assert.True(timer.Elapsed < TimeSpan.FromSeconds(2), $"Took {timer.Elapsed}.");
 
         _photon.Delay = TimeSpan.Zero;
@@ -149,7 +175,9 @@ public sealed class AddressSuggestionTests : IDisposable
         Assert.Equal(5, _photon.Requests.Count);
 
         _photon.Status = HttpStatusCode.OK;
-        Assert.Empty(await suggester.SuggestAsync("913 Capital", CancellationToken.None));
+        var paused = await suggester.TrySuggestAsync("913 Capital", CancellationToken.None);
+        Assert.Empty(paused.Addresses);
+        Assert.Equal("Photon at photon.komoot.io failed on most recent requests, so it isn't asked again for 30 seconds.", paused.Failure);
         Assert.Equal(5, _photon.Requests.Count);
     }
 
@@ -361,6 +389,9 @@ public sealed class AddressSuggestionTests : IDisposable
 
         public TaskCompletionSource Gate { get; set; }
 
+        /// <summary>Thrown instead of answering, as the HTTP client throws when Photon can't be reached.</summary>
+        public Exception Fail { get; set; }
+
         public List<string> Requests { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -376,6 +407,11 @@ public sealed class AddressSuggestionTests : IDisposable
             }
 
             await Task.Delay(Delay, cancellationToken);
+            if (Fail is not null)
+            {
+                throw Fail;
+            }
+
             return new HttpResponseMessage(Status) { Content = new StringContent(Answer) };
         }
     }

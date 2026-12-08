@@ -352,7 +352,9 @@ was found (the phone number tools do the same).
    Photon's U.S. house numbers have gaps, so a match that is only the street gets the house number
    the user typed, and a match without a ZIP code the user's ZIP code if it is in the match's state,
    as in the address form (see
-   [Address completion](#address-completion)).  Several matches: the pane
+   [Address completion](#address-completion)).  If Photon fails (down, too slow, an error), Quinn
+   says the address service couldn't be reached, with the reason, and to contact the
+   administrator; it doesn't ask the user to check the address.  Several matches: the pane
    shows them as radio buttons, with OK and Cancel; after Cancel, Quinn asks for a corrected address
    and tries again.
 3. **Check, confirm, save.**  `update_staffing_resource_address` checks the change, then the pane
@@ -1056,7 +1058,10 @@ Photon's state names to TempHire's states.
 - **Gentle on the public server.**  The server asks only for text of three characters or more
   and caches each answer for ten minutes, in a `HybridCache`, so several users typing the same
   thing at the same moment share one request; the clients wait for a pause in the typing.  A
-  failure gives no suggestions and isn't cached, and the user goes on typing.
+  failure gives no suggestions and isn't cached, and the user goes on typing.  Quinn's
+  `complete_address` reports it instead: the user hears that the address service couldn't be
+  reached, why (*Photon at photon.komoot.io didn't answer within 3 seconds.*), and to contact
+  their administrator, rather than that no address matched.
 - **When Photon is slow or down** (`AddressSuggestionsSetup`, on Microsoft.Extensions.Http.Resilience):
   a request gives up after three seconds (`AddressSuggestions:Timeout`), and once at least half of
   five or more requests within 30 seconds have failed, a circuit breaker stops asking Photon for 30

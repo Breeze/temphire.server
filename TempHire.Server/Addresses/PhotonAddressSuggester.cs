@@ -20,6 +20,18 @@ namespace TempHire.Server.Addresses;
 /// </param>
 public sealed record PhotonAddress(string Address1, string City, string State, string Zipcode);
 
+/// <summary>Photon's suggestions, or why there are none because Photon failed.</summary>
+/// <param name="Addresses">The suggestions; none when Photon failed, or when nothing matched.</param>
+/// <param name="Failure">
+/// Null when Photon answered.  Otherwise what went wrong, in a sentence for the administrator:
+/// "Photon at photon.komoot.io didn't answer within 3 seconds."
+/// </param>
+public sealed record PhotonSuggestions(IReadOnlyList<PhotonAddress> Addresses, string Failure)
+{
+    /// <summary>Photon answered: no addresses means that nothing matched.</summary>
+    public bool Answered => Failure is null;
+}
+
 /// <summary>
 /// Asks Photon (<see href="https://github.com/komoot/photon"/>), a geocoder over OpenStreetMap
 /// data, for U.S. house and street addresses that match the start of an address.
@@ -30,7 +42,9 @@ public sealed record PhotonAddress(string Address1, string City, string State, s
 /// <see cref="HybridCache"/>, so the same keystrokes from several users ask Photon once - also
 /// when they arrive together, since the cache lets them share the request in flight.  A failure -
 /// a timeout, an error status, an answer that isn't Photon's - is logged, isn't cached, and gives
-/// no suggestions: the user goes on typing.  The timeout and the circuit breaker that stops asking
+/// no suggestions: in the address form the user goes on typing.  <see cref="TrySuggestAsync"/> also
+/// says what went wrong, so Quinn's <c>complete_address</c> can tell the user that the address
+/// service couldn't be reached rather than that no address matched.  The timeout and the circuit breaker that stops asking
 /// a Photon that is down are the HTTP client's resilience pipeline (<see cref="AddressSuggestionsSetup"/>).
 /// </para>
 /// <para>
@@ -52,12 +66,20 @@ public sealed partial class PhotonAddressSuggester(
     /// Up to <see cref="AddressSuggestionOptions.Limit"/> distinct U.S. addresses for <paramref name="text"/>,
     /// with the house number and ZIP code the user typed where Photon has none.
     /// </summary>
-    public async Task<IReadOnlyList<PhotonAddress>> SuggestAsync(string text, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<PhotonAddress>> SuggestAsync(string text, CancellationToken cancellationToken) =>
+        (await TrySuggestAsync(text, cancellationToken)).Addresses;
+
+    /// <summary>
+    /// As <see cref="SuggestAsync"/>, and if Photon failed, what went wrong
+    /// (<see cref="PhotonSuggestions.Failure"/>).  Text too short to ask about counts as answered,
+    /// with no suggestions.
+    /// </summary>
+    public async Task<PhotonSuggestions> TrySuggestAsync(string text, CancellationToken cancellationToken)
     {
         var query = (text ?? "").Trim();
         if (query.Length < _options.MinLength)
         {
-            return [];
+            return new([], null);
         }
 
         if (query.Length > 100)
@@ -72,16 +94,16 @@ public sealed partial class PhotonAddressSuggester(
         {
             suggestions = await cache.GetOrCreateAsync(
                 $"photon:{query.ToLowerInvariant()}",
-                async token => await AskPhotonAsync(query, token) ?? throw new NoAnswerException(),
+                async token => await AskPhotonAsync(query, token),
                 new HybridCacheEntryOptions { Expiration = _options.CacheDuration, LocalCacheExpiration = _options.CacheDuration },
                 cancellationToken: cancellationToken);
         }
-        catch (NoAnswerException)
+        catch (PhotonFailedException failed)
         {
-            return [];
+            return new([], failed.Message);
         }
 
-        return FillFromTyped(query, suggestions);
+        return new(FillFromTyped(query, suggestions), null);
     }
 
     /// <summary>
@@ -126,7 +148,7 @@ public sealed partial class PhotonAddressSuggester(
         ];
     }
 
-    /// <summary>Photon's answer, or null when there is none to cache.</summary>
+    /// <summary>Photon's answer; a <see cref="PhotonFailedException"/> when there is none to cache.</summary>
     private async Task<IReadOnlyList<PhotonAddress>> AskPhotonAsync(string query, CancellationToken cancellationToken)
     {
         // Twice the limit: duplicates and entries without a street are dropped below.
@@ -141,7 +163,8 @@ public sealed partial class PhotonAddressSuggester(
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogWarning("Photon answered {Status} for an address suggestion.", (int)response.StatusCode);
-                return null;
+                throw new PhotonFailedException(
+                    $"{Photon} answered {(int)response.StatusCode} ({response.ReasonPhrase ?? response.StatusCode.ToString()}).");
             }
 
             await using var body = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -151,23 +174,35 @@ public sealed partial class PhotonAddressSuggester(
         catch (TimeoutRejectedException)
         {
             logger.LogWarning("Photon took longer than {Timeout} for an address suggestion.", _options.Timeout);
-            return null;
+            throw new PhotonFailedException(
+                string.Create(CultureInfo.InvariantCulture, $"{Photon} didn't answer within {_options.Timeout.TotalSeconds:0.#} seconds."));
         }
         catch (BrokenCircuitException)
         {
             // Photon failed often enough lately that it isn't being asked for a while.
             logger.LogDebug("Address suggestions are paused: Photon has been failing.");
-            return null;
+            throw new PhotonFailedException(string.Create(CultureInfo.InvariantCulture,
+                $"{Photon} failed on most recent requests, so it isn't asked again for {_options.CircuitBreakerBreakDuration.TotalSeconds:0} seconds."));
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException or KeyNotFoundException)
+        catch (HttpRequestException ex)
         {
             logger.LogWarning(ex, "Address suggestions from Photon failed.");
-            return null;
+            throw new PhotonFailedException($"{Photon} couldn't be reached: {ex.Message}");
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            logger.LogWarning(ex, "Address suggestions from Photon failed.");
+            throw new PhotonFailedException($"{Photon} gave an answer that isn't Photon's.");
         }
     }
 
-    /// <summary>No answer from Photon: thrown out of the cache's factory, so that nothing is cached.</summary>
-    private sealed class NoAnswerException : Exception;
+    /// <summary>The Photon server, for the failure messages: "Photon at photon.komoot.io".</summary>
+    private string Photon => http.BaseAddress is { } url ? $"Photon at {url.Authority}" : "Photon";
+
+    /// <summary>
+    /// No answer from Photon, and why: thrown out of the cache's factory, so that nothing is cached.
+    /// </summary>
+    private sealed class PhotonFailedException(string message) : Exception(message);
 
     /// <summary>The U.S. addresses in a Photon <c>FeatureCollection</c>, distinct, in Photon's order.</summary>
     internal IReadOnlyList<PhotonAddress> Read(JsonElement featureCollection)

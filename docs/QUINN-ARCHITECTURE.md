@@ -276,6 +276,11 @@ sequenceDiagram
   (`PhotonAddressSuggester`), not the tool, so the address form's completion fills the same gaps
   from what the editor types into Address 1.  See
   [Address completion](../README.md#address-completion).
+- **Steps 11-12: Photon down isn't "no match".**  If Photon doesn't answer in time, answers with an
+  error, or the circuit breaker has stopped asking it, `complete_address` returns
+  `serviceUnavailable` with the reason (*Photon at photon.komoot.io didn't answer within 3
+  seconds.*), and its message tells the model to pass that on and send the user to their
+  administrator, not to ask them to check the address.
 - **Steps 16-22: the user answers, not the model.**  The confirmation is an
   [MCP elicitation](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation):
   the tool asks the user through the MCP client in the middle of its call.  `QuinnAgent`'s

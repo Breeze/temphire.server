@@ -100,7 +100,8 @@ public class AddressUpdateTools(
     [Description("Step 2 of changing an address (editors only): completes the new address the user gave with " +
                  "the address service, as one line, e.g. '908 W Capital Way, Tacoma, WA 98401'. If several " +
                  "addresses match, the app asks the user to pick one. Returns the completed address (street, city, " +
-                 "state, ZIP code), that none matched, or that the user cancelled because none was right.")]
+                 "state, ZIP code), that none matched, that the address service couldn't be reached, or that the " +
+                 "user cancelled because none was right.")]
     public Task<object> CompleteAddress(
         McpServer server,
         RequestContext<CallToolRequestParams> context,
@@ -204,7 +205,10 @@ public class AddressUpdateTools(
     // Step 2: complete the new address
     // ------------------------------------------------------------------------------------------
 
-    /// <summary>The address the user gave, completed by Photon; the user picks if several match.</summary>
+    /// <summary>
+    /// The address the user gave, completed by Photon; the user picks if several match.  If Photon
+    /// failed, the result says so, with the reason, rather than that no address matched.
+    /// </summary>
     internal async Task<object> CompleteAddressAsync(
         ClaimsPrincipal user, IUserInput input, string address, CancellationToken cancellationToken)
     {
@@ -215,7 +219,23 @@ public class AddressUpdateTools(
 
         var text = (address ?? "").Trim();
         var states = await _db.States.AsNoTracking().ToListAsync(cancellationToken);
-        var candidates = Complete(await _suggester.SuggestAsync(text, cancellationToken), states);
+        var suggestions = await _suggester.TrySuggestAsync(text, cancellationToken);
+
+        // Photon failed: not the user's address but the service, so don't send the user to check it.
+        if (!suggestions.Answered)
+        {
+            return new
+            {
+                found = false,
+                serviceUnavailable = true,
+                message = "The address service couldn't be reached, so the address can't be completed or changed now. " +
+                          $"Nothing was changed. Tell the user exactly this: the address service couldn't be reached ({suggestions.Failure}) " +
+                          "Ask them to contact their administrator. Don't ask them to check the address, and don't retry.",
+                reason = suggestions.Failure
+            };
+        }
+
+        var candidates = Complete(suggestions.Addresses, states);
 
         if (candidates.Count == 0)
         {
