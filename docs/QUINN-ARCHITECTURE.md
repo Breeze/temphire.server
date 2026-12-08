@@ -100,7 +100,7 @@ C4Component
   Container_Boundary(server, "TempHire server") {
     Component(tokens, "Token checks", "OpenIddict validation, AudienceCheck", "A valid token issued for /mcp, else 401 pointing at the resource metadata")
     Component(mcp, "MCP server at /mcp", "MCP C# SDK, streamable HTTP, stateless", "McpAccessRules: Editor or Reader to call tools; update tools listed and callable for editors only")
-    Component(write, "Address update tools", "StaffingResourceChoiceTools, AddressUpdateTools, McpUserInput", "choose_staffing_resource first (the user picks or confirms the person), then choose_address_to_update, complete_address, update_staffing_resource_address; the user picks and confirms by elicitation")
+    Component(write, "Address update tools", "StaffingResourceChoiceTools, AddressUpdateTools, McpUserInput", "choose_staffing_resource first (the user picks or confirms the person), then complete_address, choose_address_to_update, update_staffing_resource_address; the user picks and confirms by elicitation")
     Component(read, "Read tools", "StaffingTools, EF Core LINQ", "search_staffing_resources, get_staffing_resource, list_skills, rate_statistics, count_by_location, search_work_history")
     Component(writePhone, "Phone number update tools", "PhoneNumberUpdateTools, PhoneNumberFormatter", "After choose_staffing_resource: format_phone_number, choose_phone_number_to_update, update_staffing_resource_phone_number; the new number checked with the phone number rules and written as (206) 555-1234 first")
     Component(save, "Save interceptor", "TempHirePersistenceManager", "Editor check, audit, row version, validation, as for any client save; phone numbers as (206) 555-1234")
@@ -237,16 +237,16 @@ sequenceDiagram
   C->>A: POST api/agent/chat<br/>(user's token)
   A->>Q: Ask
   Q->>L: System prompt,<br/>conversation, tools
-  L-->>Q: choose_staffing_resource,<br/>then choose_address_to_update
-  Q->>W: tools/call
-  Note over W: One home address: no question.<br/>None named, or several: the user picks, as below
-  W-->>Q: The address id
-  L-->>Q: complete_address<br/>(908 W Capital Way, Tacoma)
+  L-->>Q: choose_staffing_resource,<br/>then complete_address<br/>(908 W Capital Way, Tacoma)
   Q->>W: tools/call
   W->>P: Search
   P-->>W: One match<br/>(several: the user picks)
   Note over W: No house number or ZIP code<br/>from Photon: the typed ones<br/>(the ZIP code if in the same state)
   W-->>Q: The completed address
+  L-->>Q: choose_address_to_update
+  Q->>W: tools/call
+  Note over W: One home address: no question.<br/>None named, or several: the user picks, as below
+  W-->>Q: The address id
   L-->>Q: update_staffing_<br/>resource_address
   Q->>W: tools/call
   W->>W: Editor? Tenant?<br/>The person's address?<br/>Validation rules?
@@ -269,14 +269,18 @@ sequenceDiagram
   Q-->>C: text lines, done
 ```
 
-- **Steps 11-12: Photon's gaps are filled from what the user typed.**  OpenStreetMap's U.S. house
+- **Steps 5-9: the new address before the address to change.**  `complete_address` comes before
+  `choose_address_to_update`, as `format_phone_number` does for phone numbers: an address Photon
+  can't complete, or a Photon that is down, ends the change before the user has picked which
+  address.
+- **Steps 8-9: Photon's gaps are filled from what the user typed.**  OpenStreetMap's U.S. house
   numbers have gaps, so a match may be only the street, or have no ZIP code.  It then gets the
   house number the user gave first, and a ZIP code they gave after it if that ZIP code is in the
   match's state, so "908 W Capital Way, Tacoma" completes to that house, not to the street.  The address service does this
   (`PhotonAddressSuggester`), not the tool, so the address form's completion fills the same gaps
   from what the editor types into Address 1.  See
   [Address completion](../README.md#address-completion).
-- **Steps 11-12: Photon down isn't "no match".**  If Photon doesn't answer in time, answers with an
+- **Steps 7-9: Photon down isn't "no match".**  If Photon doesn't answer in time, answers with an
   error, or the circuit breaker has stopped asking it, `complete_address` returns
   `serviceUnavailable` with the reason (*Photon at photon.komoot.io didn't answer within 3
   seconds.*), and its message tells the model to pass that on and send the user to their

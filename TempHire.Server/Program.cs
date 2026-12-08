@@ -329,7 +329,7 @@ builder.Services
             "Staffing data of the signed-in user's company: staffing resources with their " +
             "addresses, phone numbers, rates (US dollars), skills and work history.  Read-only, except " +
             "that an editor can change an existing address or phone number of a staffing resource: first " +
-            "choose_staffing_resource, then three steps: choose_address_to_update, complete_address, " +
+            "choose_staffing_resource, then three steps: complete_address, choose_address_to_update, " +
             "update_staffing_resource_address; format_phone_number, choose_phone_number_to_update, " +
             "update_staffing_resource_phone_number.  The " +
             "user picks and confirms in the client (elicitation); nothing changes without their confirmation.";

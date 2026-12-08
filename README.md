@@ -345,10 +345,7 @@ the choices and the confirmation to the tools, rather than ask in its own text. 
 unknown person id says to choose the person again by name and go on, rather than only that nobody
 was found (the phone number tools do the same).
 
-1. **Which address.**  `choose_address_to_update` takes the person and the address type, if the
-   user named one.  If they named none and the person has several addresses, or named one the
-   person doesn't have, the chat pane shows the addresses as radio buttons, with OK and Cancel.
-2. **The new address, completed.**  `complete_address` asks [Photon](#address-completion) for it.
+1. **The new address, completed.**  `complete_address` asks [Photon](#address-completion) for it.
    Photon's U.S. house numbers have gaps, so a match that is only the street gets the house number
    the user typed, and a match without a ZIP code the user's ZIP code if it is in the match's state,
    as in the address form (see
@@ -356,7 +353,12 @@ was found (the phone number tools do the same).
    says the address service couldn't be reached, with the reason, and to contact the
    administrator; it doesn't ask the user to check the address.  Several matches: the pane
    shows them as radio buttons, with OK and Cancel; after Cancel, Quinn asks for a corrected address
-   and tries again.
+   and tries again.  This comes before the choice of address, as checking the new number does for
+   phone numbers: an address that can't be completed, or a Photon that is down, ends the change
+   before the user has picked anything.
+2. **Which address.**  `choose_address_to_update` takes the person and the address type, if the
+   user named one.  If they named none and the person has several addresses, or named one the
+   person doesn't have, the chat pane shows the addresses as radio buttons, with OK and Cancel.
 3. **Check, confirm, save.**  `update_staffing_resource_address` checks the change, then the pane
    shows whose address changes, the current address and the new one, with Confirm and Cancel.  Only
    Confirm saves it.
