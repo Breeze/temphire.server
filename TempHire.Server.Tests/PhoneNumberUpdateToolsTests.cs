@@ -127,6 +127,7 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
     [InlineData("253-555.0147")]
     [InlineData("(911) 555-0147")]
     [InlineData("555-0147")]
+    [InlineData("206.555-0123")]
     public async Task An_invalid_number_gets_the_rules_message(string number)
     {
         var result = await CallAsync("format_phone_number", new { number });
