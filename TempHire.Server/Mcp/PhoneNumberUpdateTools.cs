@@ -159,7 +159,7 @@ public class PhoneNumberUpdateTools(
     [
         .. _validation.ValidateModel(new PhoneNumber { Number = number }, nameof(PhoneNumber), new ValidationOptions
             {
-                Predicate = (_, property) => string.Equals(property?.PropertyName, nameof(PhoneNumber.Number), StringComparison.OrdinalIgnoreCase)
+                RuleFilter = rule => string.Equals(rule.Property?.PropertyName, nameof(PhoneNumber.Number), StringComparison.OrdinalIgnoreCase)
             })
             .Select(e => e.ErrorMessage)
             .Distinct()
