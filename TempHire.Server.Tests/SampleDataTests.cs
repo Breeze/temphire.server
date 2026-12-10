@@ -31,11 +31,17 @@ public sealed class SampleDataTests
         Assert.NotEmpty(entities);
         Assert.Empty(errors.Select(e => $"{e.ModelType} {e.Id}: {e.ErrorMessage}"));
 
-        // A positive control: the same check finds a broken row, so an empty list means something.
+        // Positive controls: the same check finds broken rows, so an empty list means something.
         // (A date of birth of tomorrow breaks "18 when hired" too.)
         var broken = entities.OfType<StaffingResource>().First();
         broken.DateOfBirth = SaveFixture.Today.AddDays(1);
+        // A second phone number of one type, on a resource that has two.
+        var phones = entities.OfType<PhoneNumber>().GroupBy(p => p.StaffingResourceId).First(g => g.Count() > 1).ToList();
+        phones[1].PhoneNumberTypeId = phones[0].PhoneNumberTypeId;
         errors = await validation.ValidateEntitiesAsync(new ValidationEntityStore([.. entities]));
         Assert.Contains("PLAUSIBLE_DATE_OF_BIRTH", errors.Select(e => e.Id));
+        Assert.Equal(
+            [phones[0].StaffingResourceId],
+            errors.Where(e => e.Id == "PHONE_NUMBER_TYPES_DIFFERENT").Select(e => ((StaffingResource)e.Model).Id));
     }
 }

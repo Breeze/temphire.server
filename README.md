@@ -959,8 +959,14 @@ The validation rules are written once, here, in two places:
   future nor more than 123 years ago (the longest documented life is 122); a job (work experience)
   starts on or after the date of birth, or without one no more than 123 years ago, isn't in the
   future, and ends after it starts or not at all (the current job); and a staffing resource has at
-  least one address and one phone number, has a date of birth once it has a hire date, and is at
-  least 18 years old when hired.
+  least one address and one phone number, at most one address and one phone number of each type,
+  has a date of birth once it has a hire date, and is at least 18 years old when hired.  The
+  address and phone number rules are rules on the resource, in two groups, `addresses` and
+  `phoneNumbers`, so that a client can pick out a group's errors (the `group` of a
+  `ValidationError`) and show them above the list they are about.  "One of each type" is an
+  expression over the resource's own addresses (`ADDRESS_TYPES_DIFFERENT`), not the library's
+  `unique` validator: `unique` compares a value with every entity of the type in the store, so
+  two resources with a Home address each would break it.
 
 The sample data a new database is seeded with passes all of them: `SampleDataTests` validates
 every seeded row with the server's own rules, so a new rule that the sample data would break fails

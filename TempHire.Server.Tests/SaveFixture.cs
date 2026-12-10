@@ -29,6 +29,13 @@ public sealed class SaveFixture : IDisposable
     public static readonly Guid Tenant = Guid.NewGuid();
     public static readonly Guid AddressTypeId = Guid.NewGuid();
     public static readonly Guid PhoneNumberTypeId = Guid.NewGuid();
+
+    /// <summary>
+    /// Second types, for a resource's second address or phone number: a resource has only one of
+    /// each type (the validation metadata's <c>unique</c> rules).
+    /// </summary>
+    public static readonly Guid WorkAddressTypeId = Guid.NewGuid();
+    public static readonly Guid MobilePhoneNumberTypeId = Guid.NewGuid();
     public static readonly Guid StateId = Guid.NewGuid();
 
     /// <summary>Today, for the date-only properties: date of birth, hire date, a job's From and To.</summary>
@@ -51,7 +58,9 @@ public sealed class SaveFixture : IDisposable
         db.Database.EnsureCreated();
         db.Tenants.Add(new Tenant { Id = Tenant, Name = "Harbor Staffing", EmailDomain = "harbor.test" });
         db.AddressTypes.Add(new AddressType { Id = AddressTypeId, Name = "Home", DisplayName = "Home Address", Default = true });
+        db.AddressTypes.Add(new AddressType { Id = WorkAddressTypeId, Name = "Work", DisplayName = "Work Address" });
         db.PhoneNumberTypes.Add(new PhoneNumberType { Id = PhoneNumberTypeId, Name = "Home", Default = true });
+        db.PhoneNumberTypes.Add(new PhoneNumberType { Id = MobilePhoneNumberTypeId, Name = "Mobile" });
         db.States.Add(new State { Id = StateId, Name = "Washington", ShortName = "WA" });
         db.RateTypes.Add(new RateType { Id = RateTypeId, Name = "Hourly", DisplayName = "Hourly", Sequence = 1 });
         db.SaveChanges();
@@ -121,17 +130,19 @@ public sealed class SaveFixture : IDisposable
     public static StaffingResource Resource() =>
         new() { Id = Guid.NewGuid(), FirstName = "Ann", LastName = "Lee", Summary = "Data analyst", TenantId = Tenant };
 
-    public static Address Address(Guid resourceId) =>
+    /// <summary>An address of a resource's, of the Home type unless <paramref name="typeId"/> says otherwise.</summary>
+    public static Address Address(Guid resourceId, Guid? typeId = null) =>
         new()
         {
-            Id = Guid.NewGuid(), StaffingResourceId = resourceId, AddressTypeId = AddressTypeId, StateId = StateId,
+            Id = Guid.NewGuid(), StaffingResourceId = resourceId, AddressTypeId = typeId ?? AddressTypeId, StateId = StateId,
             Address1 = "1 Main St", City = "Seattle", Zipcode = "98101", TenantId = Tenant,
         };
 
-    public static PhoneNumber Phone(Guid resourceId) =>
+    /// <summary>A phone number of a resource's, of the Home type unless <paramref name="typeId"/> says otherwise.</summary>
+    public static PhoneNumber Phone(Guid resourceId, Guid? typeId = null) =>
         new()
         {
-            Id = Guid.NewGuid(), StaffingResourceId = resourceId, PhoneNumberTypeId = PhoneNumberTypeId,
+            Id = Guid.NewGuid(), StaffingResourceId = resourceId, PhoneNumberTypeId = typeId ?? PhoneNumberTypeId,
             Number = "(206) 555-1234", TenantId = Tenant,
         };
 
