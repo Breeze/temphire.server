@@ -87,7 +87,7 @@ public sealed class ConcurrencyTests : IDisposable
     public async Task DeletingARowSomeoneElseChangedIsAConflict()
     {
         var (resource, address, _) = _db.StoreValidResource();
-        var second = SaveFixture.Address(resource.Id);
+        var second = SaveFixture.Address(resource.Id, SaveFixture.WorkAddressTypeId);
         _db.Store(second);
 
         // Someone else edits the address; this user, from the version they loaded, deletes it.
@@ -104,7 +104,7 @@ public sealed class ConcurrencyTests : IDisposable
     public async Task ChangingARowSomeoneElseDeletedIsAConflict()
     {
         var (resource, address, _) = _db.StoreValidResource();
-        _db.Store(SaveFixture.Address(resource.Id));
+        _db.Store(SaveFixture.Address(resource.Id, SaveFixture.WorkAddressTypeId));
 
         // Someone else deletes the address (the resource keeps its other one); this user edits it.
         await _db.SaveAsync(new SaveBundle().Delete(_db.Load<Address>(address.Id)).Build());

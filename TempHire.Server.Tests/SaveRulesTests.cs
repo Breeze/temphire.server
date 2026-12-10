@@ -104,7 +104,7 @@ public sealed class SaveRulesTests : IDisposable
     {
         // The rule is the metadata's stateId; the entity's property, and the payload's, is StateId.
         var (resource, _, _) = _db.StoreValidResource();
-        var address = SaveFixture.Address(resource.Id);
+        var address = SaveFixture.Address(resource.Id, SaveFixture.WorkAddressTypeId);
         address.StateId = Guid.Empty;
 
         var errors = await Assert.ThrowsAsync<EntityErrorsException>(() => _db.SaveAsync(new SaveBundle().Add(address).Build()));
@@ -159,7 +159,7 @@ public sealed class SaveRulesTests : IDisposable
     public async Task ACommonPhoneNumberFormatIsAccepted(string number)
     {
         var (resource, _, _) = _db.StoreValidResource();
-        var phone = SaveFixture.Phone(resource.Id);
+        var phone = SaveFixture.Phone(resource.Id, SaveFixture.MobilePhoneNumberTypeId);
         phone.Number = number;
 
         await _db.SaveAsync(new SaveBundle().Add(phone).Build());
@@ -180,7 +180,7 @@ public sealed class SaveRulesTests : IDisposable
     public async Task ANewPhoneNumberIsSavedThePreferredWay(string number)
     {
         var (resource, _, _) = _db.StoreValidResource();
-        var phone = SaveFixture.Phone(resource.Id);
+        var phone = SaveFixture.Phone(resource.Id, SaveFixture.MobilePhoneNumberTypeId);
         phone.Number = number;
 
         var result = await _db.SaveAsync(new SaveBundle().Add(phone).Build());
@@ -210,7 +210,7 @@ public sealed class SaveRulesTests : IDisposable
     public async Task AStoredNumberIsFormattedWhenItsPhoneNumberIsSavedForAnotherChange()
     {
         var (resource, _, _) = _db.StoreValidResource();
-        var phone = SaveFixture.Phone(resource.Id);
+        var phone = SaveFixture.Phone(resource.Id, SaveFixture.MobilePhoneNumberTypeId);
         phone.Number = "253.555.0147";
         _db.Store(phone);
         phone.Primary = true;
@@ -234,7 +234,7 @@ public sealed class SaveRulesTests : IDisposable
     public async Task AnyOtherPhoneNumberIsRefused(string number)
     {
         var (resource, _, _) = _db.StoreValidResource();
-        var phone = SaveFixture.Phone(resource.Id);
+        var phone = SaveFixture.Phone(resource.Id, SaveFixture.MobilePhoneNumberTypeId);
         phone.Number = number;
 
         var errors = await Assert.ThrowsAsync<EntityErrorsException>(() => _db.SaveAsync(new SaveBundle().Add(phone).Build()));
@@ -294,7 +294,7 @@ public sealed class SaveRulesTests : IDisposable
     {
         // A resource with two addresses, which two users open at the same time.
         var (resource, first, _) = _db.StoreValidResource();
-        var second = SaveFixture.Address(resource.Id);
+        var second = SaveFixture.Address(resource.Id, SaveFixture.WorkAddressTypeId);
         _db.Store(second);
 
         // Each deletes a different address.  Alone, each delete is fine: one address remains.
@@ -320,6 +320,126 @@ public sealed class SaveRulesTests : IDisposable
 
         Assert.Null(_db.Load<Address>(address.Id));
         Assert.NotNull(_db.Load<Address>(replacement.Id));
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // One address and one phone number per type: rules on the resource (ADDRESS_TYPES_DIFFERENT,
+    // PHONE_NUMBER_TYPES_DIFFERENT, in the metadata's "addresses" and "phoneNumbers" groups) that
+    // read its addresses and phone numbers, the stored ones too, not just the save's.  A type is
+    // unique within a resource, not across resources.
+    // ------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task ANewAddressOfATypeAStoredOneHasIsRefused()
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+        var address = SaveFixture.Address(resource.Id);
+
+        var errors = await Assert.ThrowsAsync<EntityErrorsException>(() => _db.SaveAsync(new SaveBundle().Add(address).Build()));
+
+        // Reported on the resource, which the save doesn't contain: it is the resource's rule.
+        var error = Assert.Single(errors.EntityErrors);
+        Assert.Equal(
+            ("ADDRESS_TYPES_DIFFERENT", typeof(StaffingResource).FullName, "A staffing resource must have only one address per type", resource.Id),
+            (error.ErrorName, error.EntityTypeName, error.ErrorMessage, Assert.Single(error.KeyValues.Cast<Guid>())));
+        Assert.Null(_db.Load<Address>(address.Id));
+    }
+
+    [Fact]
+    public async Task ANewPhoneNumberOfATypeAStoredOneHasIsRefused()
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+        var phone = SaveFixture.Phone(resource.Id);
+
+        var errors = await Assert.ThrowsAsync<EntityErrorsException>(() => _db.SaveAsync(new SaveBundle().Add(phone).Build()));
+
+        var error = Assert.Single(errors.EntityErrors);
+        Assert.Equal(
+            ("PHONE_NUMBER_TYPES_DIFFERENT", "A staffing resource must have only one phone number per type", resource.Id),
+            (error.ErrorName, error.ErrorMessage, Assert.Single(error.KeyValues.Cast<Guid>())));
+        Assert.Null(_db.Load<PhoneNumber>(phone.Id));
+    }
+
+    [Fact]
+    public async Task TwoNewAddressesOfOneTypeAreOneError()
+    {
+        var resource = SaveFixture.Resource();
+
+        var errors = await Assert.ThrowsAsync<EntityErrorsException>(() => _db.SaveAsync(new SaveBundle()
+            .Add(resource).Add(SaveFixture.Address(resource.Id)).Add(SaveFixture.Address(resource.Id))
+            .Add(SaveFixture.Phone(resource.Id)).Build()));
+
+        Assert.Equal("ADDRESS_TYPES_DIFFERENT", Assert.Single(errors.EntityErrors).ErrorName);
+        Assert.Null(_db.Load<StaffingResource>(resource.Id));
+    }
+
+    [Fact]
+    public async Task ChangingAnAddressToTheTypeOfAStoredOneIsRefused()
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+        var work = SaveFixture.Address(resource.Id, SaveFixture.WorkAddressTypeId);
+        _db.Store(work);
+        work.AddressTypeId = SaveFixture.AddressTypeId;
+
+        var errors = await Assert.ThrowsAsync<EntityErrorsException>(() => _db.SaveAsync(new SaveBundle()
+            .Modify(work, new { AddressTypeId = SaveFixture.WorkAddressTypeId }).Build()));
+
+        Assert.Equal("ADDRESS_TYPES_DIFFERENT", Assert.Single(errors.EntityErrors).ErrorName);
+        Assert.Equal(SaveFixture.WorkAddressTypeId, _db.Load<Address>(work.Id).AddressTypeId);
+    }
+
+    [Fact]
+    public async Task SwappingTheTypesOfTwoAddressesInOneSaveIsFine()
+    {
+        var (resource, home, _) = _db.StoreValidResource();
+        var work = SaveFixture.Address(resource.Id, SaveFixture.WorkAddressTypeId);
+        _db.Store(work);
+        home.AddressTypeId = SaveFixture.WorkAddressTypeId;
+        work.AddressTypeId = SaveFixture.AddressTypeId;
+
+        await _db.SaveAsync(new SaveBundle()
+            .Modify(home, new { AddressTypeId = SaveFixture.AddressTypeId })
+            .Modify(work, new { AddressTypeId = SaveFixture.WorkAddressTypeId }).Build());
+
+        Assert.Equal(SaveFixture.WorkAddressTypeId, _db.Load<Address>(home.Id).AddressTypeId);
+    }
+
+    /// <summary>
+    /// The rule reads the resource's own addresses: in a save that concerns two resources, the
+    /// other one's Home address is not a second Home address of this one's.
+    /// </summary>
+    [Fact]
+    public async Task AnotherResourcesAddressOfTheSameTypeDoesNotCount()
+    {
+        var (first, _, _) = _db.StoreValidResource();
+        var second = SaveFixture.Resource();
+
+        await _db.SaveAsync(new SaveBundle()
+            .Add(second).Add(SaveFixture.Address(second.Id)).Add(SaveFixture.Phone(second.Id))
+            .Add(SaveFixture.Address(first.Id, SaveFixture.WorkAddressTypeId)).Build());
+
+        Assert.NotNull(_db.Load<StaffingResource>(second.Id));
+    }
+
+    /// <summary>
+    /// An address moved to another resource is checked against that resource's stored addresses,
+    /// which the save doesn't contain.
+    /// </summary>
+    [Fact]
+    public async Task MovingAnAddressToAResourceThatHasOneOfItsTypeIsRefused()
+    {
+        var (from, _, _) = _db.StoreValidResource();
+        var moved = SaveFixture.Address(from.Id, SaveFixture.WorkAddressTypeId);
+        var (to, _, _) = _db.StoreValidResource();
+        _db.Store(moved, SaveFixture.Address(to.Id, SaveFixture.WorkAddressTypeId));
+        moved.StaffingResourceId = to.Id;
+
+        var errors = await Assert.ThrowsAsync<EntityErrorsException>(() => _db.SaveAsync(new SaveBundle()
+            .Modify(moved, new { StaffingResourceId = from.Id }).Build()));
+
+        var error = Assert.Single(errors.EntityErrors);
+        Assert.Equal(("ADDRESS_TYPES_DIFFERENT", to.Id), (error.ErrorName, Assert.Single(error.KeyValues.Cast<Guid>())));
+        Assert.Equal(from.Id, _db.Load<Address>(moved.Id).StaffingResourceId);
     }
 
     /// <summary>The rule ids and properties of the errors a save fails with, sorted.</summary>

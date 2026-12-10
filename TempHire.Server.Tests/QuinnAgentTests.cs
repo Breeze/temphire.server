@@ -151,7 +151,7 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
     public async Task A_saved_change_is_reported_before_the_next_question()
     {
         var (resource, _, first) = _db.StoreValidResource();
-        var second = SaveFixture.Phone(resource.Id);
+        var second = SaveFixture.Phone(resource.Id, SaveFixture.MobilePhoneNumberTypeId);
         _db.Store(second);
         _model
             .Calls(Update(resource.Id, first.Id, "(253) 555-0147"), Update(resource.Id, second.Id, "(253) 555-0148"))
