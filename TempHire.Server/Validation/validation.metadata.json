@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/Breeze/ideablade-validation/5b257914845c57efad0b2571e6e6b764323d8e30/spec/validation-metadata.schema.json",
+  "$schema": "https://raw.githubusercontent.com/Breeze/ideablade-validation/b9e50d3c225f5365931b61e735075d31cfcef473/spec/validation-metadata.schema.json",
   "$comment": [
     "TempHire's validation rules, for the client and the server: ValidationController serves them to the client, which installs them into Breeze, and the server checks them on every save (TempHirePersistenceManager).",
     "The global breeze validator brings the entities' data annotations ([Required], [MaxLength], ...) into the framework.  On the client it runs Breeze's validators, which Breeze builds from those annotations; on the server it runs the annotations themselves (AddDataAnnotations(\"breeze\") in Program.cs).  The other rules are the ones annotations cannot express.",
@@ -13,14 +13,14 @@
     "A rate's amount has at most two decimal places, like its decimal(18,2) column; the server would otherwise round it without a word.  The comparison allows for floating-point error: the expression sees a double on both sides."
   ],
   "global": {
-    "validators": [
+    "rules": [
       "breeze"
     ]
   },
   "StaffingResource": {
-    "validators": [
+    "rules": [
       {
-        "name": "expression",
+        "validator": "expression",
         "id": "ADDRESS_REQUIRED",
         "context": {
           "expression": "store('Address').some(a => a.staffingResourceId === model.id)",
@@ -28,7 +28,7 @@
         }
       },
       {
-        "name": "expression",
+        "validator": "expression",
         "id": "PHONE_NUMBER_REQUIRED",
         "context": {
           "expression": "store('PhoneNumber').some(p => p.staffingResourceId === model.id)",
@@ -36,7 +36,7 @@
         }
       },
       {
-        "name": "expression",
+        "validator": "expression",
         "id": "ADULT_WHEN_HIRED",
         "propertyNames": [
           "dateOfBirth",
@@ -49,7 +49,7 @@
         "condition": "model.dateOfBirth && model.hireDate"
       },
       {
-        "name": "expression",
+        "validator": "expression",
         "context": {
           "expression": "model.dateOfBirth",
           "messageTemplate": "Date of birth is required if Hire date is specified."
@@ -61,7 +61,7 @@
         ]
       },
       {
-        "name": "expression",
+        "validator": "expression",
         "id": "BORN_BEFORE_WORK_EXPERIENCE",
         "propertyNames": [
           "dateOfBirth"
@@ -75,9 +75,9 @@
     ],
     "properties": {
       "dateOfBirth": {
-        "validators": [
+        "rules": [
           {
-            "name": "range",
+            "validator": "range",
             "id": "PLAUSIBLE_DATE_OF_BIRTH",
             "context": {
               "minValue": "today-123y",
@@ -92,9 +92,9 @@
   "Address": {
     "properties": {
       "stateId": {
-        "validators": [
+        "rules": [
           {
-            "name": "expression",
+            "validator": "expression",
             "id": "STATE_REQUIRED",
             "context": {
               "expression": "!!value && value !== '00000000-0000-0000-0000-000000000000'",
@@ -104,9 +104,9 @@
         ]
       },
       "zipcode": {
-        "validators": [
+        "rules": [
           {
-            "name": "zipCode",
+            "validator": "zipCode",
             "context": {
               "messageTemplate": "'%displayName%' must be a U.S. ZIP code, like 98101 or 98101-1234"
             }
@@ -118,9 +118,9 @@
   "PhoneNumber": {
     "properties": {
       "number": {
-        "validators": [
+        "rules": [
           {
-            "name": "pattern",
+            "validator": "pattern",
             "id": "PHONE_NUMBER_FORMAT",
             "context": {
               "expression": "^(?:\\+?1[-. ]?)?(?=\\(?(?![2-9]11|[2-9]9\\d|37\\d|96\\d|950)[2-9]\\d\\d\\)?[-. ]?(?![2-9]11|95[089])[2-9]\\d\\d)(?:\\d{10}|\\d{3}-\\d{3}-\\d{4}|\\d{3}\\.\\d{3}\\.\\d{4}|\\d{3} \\d{3} \\d{4}|\\(\\d{3}\\) ?\\d{3}-\\d{4})$",
@@ -134,15 +134,15 @@
   "Rate": {
     "properties": {
       "amount": {
-        "validators": [
+        "rules": [
           {
-            "name": "currency",
+            "validator": "currency",
             "context": {
               "messageTemplate": "'%displayName%' must be a valid amount"
             }
           },
           {
-            "name": "range",
+            "validator": "range",
             "id": "RATE_NOT_NEGATIVE",
             "context": {
               "minValue": 0,
@@ -150,7 +150,7 @@
             }
           },
           {
-            "name": "expression",
+            "validator": "expression",
             "id": "RATE_TWO_DECIMALS",
             "context": {
               "expression": "typeof value !== 'number' || Math.abs(value * 100 - Math.round(value * 100)) < 0.000001",
@@ -162,9 +162,9 @@
     }
   },
   "WorkExperienceItem": {
-    "validators": [
+    "rules": [
       {
-        "name": "expression",
+        "validator": "expression",
         "id": "WORK_EXPERIENCE_ENDS_AFTER_START",
         "propertyNames": [
           "from",
@@ -177,7 +177,7 @@
         "condition": "model.from && model.to"
       },
       {
-        "name": "expression",
+        "validator": "expression",
         "id": "WORK_EXPERIENCE_STARTS_AFTER_BIRTH",
         "propertyNames": [
           "from"
@@ -191,9 +191,9 @@
     ],
     "properties": {
       "from": {
-        "validators": [
+        "rules": [
           {
-            "name": "range",
+            "validator": "range",
             "id": "PLAUSIBLE_WORK_START",
             "context": {
               "minValue": "today-123y",
@@ -204,9 +204,9 @@
         ]
       },
       "to": {
-        "validators": [
+        "rules": [
           {
-            "name": "range",
+            "validator": "range",
             "id": "WORK_END_NOT_IN_FUTURE",
             "context": {
               "maxValue": "today",
