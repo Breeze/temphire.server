@@ -143,7 +143,8 @@ builder.Services.AddSingleton(validationMetadata);
 // from the entities' data annotations, so on the server `breeze` runs the data annotations.
 builder.Services.AddIdeaBladeValidation(v => v
     .AddMetadataJson(validationMetadata.Json)
-    .AddDataAnnotations("breeze"));
+    .AddDataAnnotations("breeze")
+    .AddTempHireExpressionFunctions());
 
 // ---------------------------------------------------------------------------------------------
 // OAuth 2.1 - the replacement for the DevForce login session

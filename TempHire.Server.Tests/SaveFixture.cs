@@ -51,7 +51,7 @@ public sealed class SaveFixture : IDisposable
 
         var metadata = new ValidationMetadataFile(Path.Combine(AppContext.BaseDirectory, "validation.metadata.json"));
         var services = new ServiceCollection();
-        services.AddIdeaBladeValidation(v => v.AddMetadataJson(metadata.Json).AddDataAnnotations("breeze"));
+        services.AddIdeaBladeValidation(v => v.AddMetadataJson(metadata.Json).AddDataAnnotations("breeze").AddTempHireExpressionFunctions());
         _services = services.BuildServiceProvider();
 
         using var db = NewContext();

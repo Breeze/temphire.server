@@ -19,7 +19,7 @@ public sealed class SampleDataTests
     {
         var metadata = new ValidationMetadataFile(Path.Combine(AppContext.BaseDirectory, "validation.metadata.json"));
         var services = new ServiceCollection();
-        services.AddIdeaBladeValidation(v => v.AddMetadataJson(metadata.Json).AddDataAnnotations("breeze"));
+        services.AddIdeaBladeValidation(v => v.AddMetadataJson(metadata.Json).AddDataAnnotations("breeze").AddTempHireExpressionFunctions());
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
         var validation = scope.ServiceProvider.GetRequiredService<ValidationService>();
