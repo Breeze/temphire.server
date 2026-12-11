@@ -16,8 +16,8 @@ public static class ExpressionFunctions
 
     /// <summary>
     /// <c>isUnique(items, selector?)</c>: whether no two items, or no two values the selector picks
-    /// from them, are the same.  Values are compared as JavaScript's <c>===</c> does, as the
-    /// client's <c>indexOf</c> does.
+    /// from them, are the same: every value's first position (<c>indexOf</c>) is its own, as on the
+    /// client.  Values are compared as JavaScript's <c>===</c> does.
     /// <para>
     /// "No two of a resource's addresses have the same type" (ADDRESS_TYPES_DIFFERENT) becomes
     /// <c>isUnique(store('Address').filter(a => a.staffingResourceId === model.id), a => a.addressTypeId)</c>
@@ -32,13 +32,10 @@ public static class ExpressionFunctions
         var values = JsRuntime.ToList(items)
             .Select((item, index) => selector is null ? item : selector(item, (double)index))
             .ToList();
-        for (var i = 1; i < values.Count; i++)
-        {
-            for (var j = 0; j < i; j++)
-            {
-                if (JsRuntime.StrictEquals(values[i], values[j])) return false;
-            }
-        }
-        return true;
+        return values.Index().All(v => IndexOf(values, v.Item) == v.Index);
     }
+
+    // JavaScript's Array.prototype.indexOf: the first position of a value equal to it by ===.
+    private static int IndexOf(List<object?> values, object? value) =>
+        values.FindIndex(other => JsRuntime.StrictEquals(other, value));
 }
