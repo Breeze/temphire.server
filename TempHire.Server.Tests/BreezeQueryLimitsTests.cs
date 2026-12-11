@@ -63,7 +63,7 @@ public sealed class BreezeQueryLimitsTests : IAsyncLifetime
         // The test tenant's data, and an editor of it signed in.
         builder.Services.AddScoped(_ => _db.NewContext());
         var metadata = new ValidationMetadataFile(Path.Combine(AppContext.BaseDirectory, "validation.metadata.json"));
-        builder.Services.AddIdeaBladeValidation(v => v.AddMetadataJson(metadata.Json).AddDataAnnotations("breeze"));
+        builder.Services.AddIdeaBladeValidation(v => v.AddMetadataJson(metadata.Json).AddDataAnnotations("breeze").AddTempHireExpressionFunctions());
         builder.Services.AddAuthentication(SignedInEditor.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, SignedInEditor>(SignedInEditor.SchemeName, null);
         builder.Services.AddAuthorization(o => o.AddTempHirePolicies());

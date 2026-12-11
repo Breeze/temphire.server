@@ -57,7 +57,7 @@ public abstract class EditingToolsTestHost : IAsyncLifetime
 
         builder.Services.AddScoped(_ => _db.NewContext());
         var metadata = new ValidationMetadataFile(Path.Combine(AppContext.BaseDirectory, "validation.metadata.json"));
-        builder.Services.AddIdeaBladeValidation(v => v.AddMetadataJson(metadata.Json).AddDataAnnotations("breeze"));
+        builder.Services.AddIdeaBladeValidation(v => v.AddMetadataJson(metadata.Json).AddDataAnnotations("breeze").AddTempHireExpressionFunctions());
         // The address suggestions as the app sets them up, with Photon's stand-in underneath.
         builder.Services.AddPhotonAddressSuggestions(builder.Configuration).ConfigurePrimaryHttpMessageHandler(() => _photon);
         builder.Services.AddDataProtection();

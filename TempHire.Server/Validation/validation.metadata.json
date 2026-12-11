@@ -72,7 +72,7 @@
             "validator": "expression",
             "id": "ADDRESS_TYPES_DIFFERENT",
             "context": {
-              "expression": "store('Address').filter(a => a.staffingResourceId === model.id).map(a => a.addressTypeId).every((type, i, types) => types.indexOf(type) === i)",
+              "expression": "isUnique(store('Address').filter(a => a.staffingResourceId === model.id), a => a.addressTypeId)",
               "messageTemplate": "A staffing resource must have only one address per type"
             }
           }
@@ -93,7 +93,7 @@
             "validator": "expression",
             "id": "PHONE_NUMBER_TYPES_DIFFERENT",
             "context": {
-              "expression": "store('PhoneNumber').filter(p => p.staffingResourceId === model.id).map(p => p.phoneNumberTypeId).every((type, i, types) => types.indexOf(type) === i)",
+              "expression": "isUnique(store('PhoneNumber').filter(p => p.staffingResourceId === model.id), p => p.phoneNumberTypeId)",
               "messageTemplate": "A staffing resource must have only one phone number per type"
             }
           }

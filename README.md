@@ -966,7 +966,10 @@ The validation rules are written once, here, in two places:
   `ValidationError`) and show them above the list they are about.  "One of each type" is an
   expression over the resource's own addresses (`ADDRESS_TYPES_DIFFERENT`), not the library's
   `unique` validator: `unique` compares a value with every entity of the type in the store, so
-  two resources with a Home address each would break it.
+  two resources with a Home address each would break it.  The expression calls `isUnique`, a
+  helper function TempHire adds to the expressions to keep such rules readable
+  (`Validation/ExpressionFunctions.cs`, registered in `Program.cs`); the clients register the
+  same function in their expression scope.
 
 The sample data a new database is seeded with passes all of them: `SampleDataTests` validates
 every seeded row with the server's own rules, so a new rule that the sample data would break fails
