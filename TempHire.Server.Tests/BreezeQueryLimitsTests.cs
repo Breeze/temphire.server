@@ -284,7 +284,7 @@ public sealed class BreezeQueryLimitsTests : IAsyncLifetime
     private void StoreStates(int count)
     {
         using var db = _db.NewContext();
-        db.States.AddRange(Enumerable.Range(0, count).Select(i => new State { Id = Guid.NewGuid(), Name = $"State {i}", ShortName = "S" }));
+        db.States.AddRange(Enumerable.Range(0, count).Select(i => new State { Id = Guid.NewGuid(), Name = $"State {i}", ShortName = $"{i}" }));
         db.SaveChanges();
     }
 

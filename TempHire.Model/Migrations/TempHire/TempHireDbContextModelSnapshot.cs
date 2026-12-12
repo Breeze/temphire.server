@@ -89,6 +89,10 @@ namespace TempHire.Model.Migrations.TempHire
 
                     b.HasIndex("TenantId");
 
+                    b.HasIndex("StaffingResourceId", "AddressTypeId")
+                        .IsUnique()
+                        .HasFilter("[RowVersion] >= 0");
+
                     b.ToTable("Addresses", (string)null);
                 });
 
@@ -111,6 +115,12 @@ namespace TempHire.Model.Migrations.TempHire
                         .HasColumnType("nvarchar(50)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DisplayName")
+                        .IsUnique();
+
+                    b.HasIndex("Name")
+                        .IsUnique();
 
                     b.ToTable("AddressTypes", (string)null);
                 });
@@ -163,6 +173,10 @@ namespace TempHire.Model.Migrations.TempHire
 
                     b.HasIndex("TenantId");
 
+                    b.HasIndex("StaffingResourceId", "PhoneNumberTypeId")
+                        .IsUnique()
+                        .HasFilter("[RowVersion] >= 0");
+
                     b.ToTable("PhoneNumbers", (string)null);
                 });
 
@@ -180,6 +194,9 @@ namespace TempHire.Model.Migrations.TempHire
                         .HasColumnType("nvarchar(50)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
 
                     b.ToTable("PhoneNumberTypes", (string)null);
                 });
@@ -227,7 +244,14 @@ namespace TempHire.Model.Migrations.TempHire
 
                     b.HasIndex("TenantId");
 
-                    b.ToTable("Rates", (string)null);
+                    b.HasIndex("StaffingResourceId", "RateTypeId")
+                        .IsUnique()
+                        .HasFilter("[RowVersion] >= 0");
+
+                    b.ToTable("Rates", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Rates_Amount", "[Amount] >= 0");
+                        });
                 });
 
             modelBuilder.Entity("TempHire.Model.RateType", b =>
@@ -250,6 +274,12 @@ namespace TempHire.Model.Migrations.TempHire
 
                     b.HasKey("Id");
 
+                    b.HasIndex("DisplayName")
+                        .IsUnique();
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
                     b.ToTable("RateTypes", (string)null);
                 });
 
@@ -269,6 +299,12 @@ namespace TempHire.Model.Migrations.TempHire
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("DescriptionKey")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasComputedColumnSql("LOWER(LTRIM(RTRIM([Description])) COLLATE Latin1_General_100_BIN2)", true);
 
                     b.Property<DateTime>("Modified")
                         .HasColumnType("datetime2");
@@ -292,6 +328,10 @@ namespace TempHire.Model.Migrations.TempHire
                     b.HasIndex("StaffingResourceId");
 
                     b.HasIndex("TenantId");
+
+                    b.HasIndex("StaffingResourceId", "DescriptionKey")
+                        .IsUnique()
+                        .HasFilter("[RowVersion] >= 0");
 
                     b.ToTable("Skills", (string)null);
                 });
@@ -350,7 +390,12 @@ namespace TempHire.Model.Migrations.TempHire
 
                     b.HasIndex("TenantId");
 
-                    b.ToTable("StaffingResources", (string)null);
+                    b.ToTable("StaffingResources", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_StaffingResources_DateOfBirth", "[HireDate] IS NULL OR [DateOfBirth] IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_StaffingResources_HireDate", "DATEADD(year, 18, [DateOfBirth]) <= [HireDate]");
+                        });
                 });
 
             modelBuilder.Entity("TempHire.Model.State", b =>
@@ -370,7 +415,11 @@ namespace TempHire.Model.Migrations.TempHire
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ShortName");
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.HasIndex("ShortName")
+                        .IsUnique();
 
                     b.ToTable("States", (string)null);
                 });
@@ -458,7 +507,10 @@ namespace TempHire.Model.Migrations.TempHire
 
                     b.HasIndex("TenantId");
 
-                    b.ToTable("WorkExperienceItems", (string)null);
+                    b.ToTable("WorkExperienceItems", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_WorkExperienceItems_To", "[To] > [From]");
+                        });
                 });
 
             modelBuilder.Entity("TempHire.Model.Address", b =>

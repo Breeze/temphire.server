@@ -31,13 +31,11 @@ namespace TempHire.Server.Tests;
 /// </summary>
 public sealed class AddressUpdateToolsTests : EditingToolsTestHost
 {
-    private static readonly Guid WorkTypeId = Guid.NewGuid();
+    private static readonly Guid WorkTypeId = SaveFixture.WorkAddressTypeId;
     private static readonly Guid OregonId = Guid.NewGuid();
 
     public AddressUpdateToolsTests() =>
-        _db.Store(
-            new AddressType { Id = WorkTypeId, Name = "Work", DisplayName = "Work Address" },
-            new State { Id = OregonId, Name = "Oregon", ShortName = "OR" });
+        _db.Store(new State { Id = OregonId, Name = "Oregon", ShortName = "OR" });
 
     // ------------------------------------------------------------------------------------------
     // Step 1: which address

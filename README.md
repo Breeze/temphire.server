@@ -48,6 +48,7 @@ components, the flow of a question and of a change, and why it is built that way
 - [Validation](#validation)
   - [Validating the database as it will be after the save](#validating-the-database-as-it-will-be-after-the-save)
   - [Concurrency](#concurrency)
+  - [Database constraints](#database-constraints)
 - [Address completion](#address-completion)
 - [The database schema](#the-database-schema)
 - [Using a different database](#using-a-different-database)
@@ -224,6 +225,7 @@ real SQL and need no SQL Server:
 | `SaveRulesTests` | Saves through the real save pipeline: lookups are read-only, another company's rows can't be changed, the validation rules hold against the database as it will be after the save (deleting the last address alone, two users together), errors name the property as the client knows it, and phone numbers are saved as `(206) 555-1234` whichever way they came |
 | `PhoneNumberFormatterTests` | The C# twin of the clients' `formatPhoneNumber`, with the same cases: every accepted format becomes `(206) 555-1234`, anything without ten digits is left alone |
 | `ConcurrencyTests` | Optimistic concurrency: which entities carry a version, how a save increments it, and that changing or deleting a row someone else changed is a conflict that writes nothing |
+| `DatabaseConstraintTests` | The database's constraints: of two saves at the same moment the second is refused with the rule's message, values that break a rule within a row are refused, and rows can trade values in one save |
 | `SampleDataTests` | All the sample data passes every rule the server checks on a save, with a positive control |
 | `SampleUserTests` | The sample users: each company has an editor, a reader and a user without a role, and a missing one is added on the next start, without changing the others |
 | `DateOnlyTests` | Date of birth, hire date and a job's dates are calendar dates: `DateOnly` in the Breeze metadata, `"2005-08-04"` on the wire both ways, stored as that day |
@@ -960,9 +962,10 @@ The validation rules are written once, here, in two places:
   starts on or after the date of birth, or without one no more than 123 years ago, isn't in the
   future, and ends after it starts or not at all (the current job); and a staffing resource has at
   least one address and one phone number, at most one address, one phone number and one rate of
-  each type, has a date of birth once it has a hire date, and is at least 18 years old when hired.
-  The address, phone number and rate rules are rules on the resource, in three groups,
-  `addresses`, `phoneNumbers` and `rates`, so that a client can pick out a group's errors (the
+  each type, no skill twice (whatever its case, or the spaces around it), has a date of birth once
+  it has a hire date, and is at least 18 years old when hired.
+  The address, phone number, rate and skill rules are rules on the resource, in four groups,
+  `addresses`, `phoneNumbers`, `rates` and `skills`, so that a client can pick out a group's errors (the
   `group` of a `ValidationError`) and show them above the list they are about.  "One of each type" is an
   expression over the resource's own addresses (`ADDRESS_TYPES_DIFFERENT`), not the library's
   `unique` validator: `unique` compares a value with every entity of the type in the store, so
@@ -1049,8 +1052,42 @@ and the server refuses any save that includes one.
 
 A concurrency check covers the rows in the save, and validation covers the rules that read rows
 outside it, as in the example above.  Neither serializes two saves that run at exactly the same
-moment: both read the database before either writes.  Closing that gap would take a database
-constraint, or a serializable transaction around validating and writing.
+moment: both read the database before either writes.  There, the database is the last resort.
+
+### Database constraints
+
+Constraints in the database mirror the rules it can express (`TempHireDbContext.OnModelCreating`
+names the rule next to each):
+
+| Constraint | Rules |
+|---|---|
+| Unique indexes per resource | `ADDRESS_TYPES_DIFFERENT`, `PHONE_NUMBER_TYPES_DIFFERENT`, `RATE_TYPES_DIFFERENT`, `SKILLS_DIFFERENT` |
+| Check constraints | `RATE_NOT_NEGATIVE`, `WORK_EXPERIENCE_ENDS_AFTER_START`, `DATE_OF_BIRTH_REQUIRED_WITH_HIRE_DATE`, `ADULT_WHEN_HIRED` |
+
+The lookup tables have unique indexes too, on the names of address, phone number and rate types
+(and their display names) and on the names and abbreviations of states.  No rule mirrors those: the
+clients can't save lookups.
+
+- **The user still sees the rule's message.**  When the database refuses a save, the other save's
+  changes can be read, so the server validates again and reports the rule that is now broken
+  (`TempHirePersistenceManager.SaveChangesCoreAsync`).
+- **They are not a second set of rules for the client.**  Breeze builds its validators from the
+  entities' properties and data annotations, not from indexes or check constraints.
+- **Skills are compared as the rule does**, by a column the database computes: the description in
+  lower case, without the spaces around it.  Breeze's metadata leaves the column out.
+- **Rows can trade values in one save**, such as two addresses that swap types.  SQL Server checks
+  a unique index after each `UPDATE`, so the save first takes such rows out of the index by giving
+  them a negative `RowVersion`, in the same transaction (`SetAsideRowsTradingValuesAsync`).
+
+Some rules have no constraint.  "At least one address", "at least one phone number" and "a job
+doesn't start before the date of birth" involve rows of two tables, which an index or a check
+constraint can't, so two saves at the same moment can still break those; closing that takes a lock
+or a serializable transaction around validating and writing.  Rules that compare a date with today
+depend on when they are checked, and the formats (ZIP code, phone number) are left to the
+validation.  Those are about a single row, so simultaneous saves can't break them.
+
+A migration that adds a constraint fails on a database that already has rows breaking it; correct
+the rows first.
 
 ---
 
@@ -1183,8 +1220,9 @@ instance instead of LocalDB, change the two connection strings in
 `TempHire.Server/appsettings.json`.
 
 To move to another provider, swap the package in `TempHire.Model.csproj` and the three
-`options.UseSqlServer(...)` calls in `Program.cs`. Nothing else in the model is SQL Server-specific
-apart from `[Column(TypeName = "decimal(18,2)")]` on `Rate.Amount`.
+`options.UseSqlServer(...)` calls in `Program.cs`. What else in the model is SQL Server-specific:
+`[Column(TypeName = "decimal(18,2)")]` on `Rate.Amount`, and in `TempHireDbContext` the SQL of two
+[database constraints](#database-constraints), which has a SQLite version for the tests.
 
 The migrations in `TempHire.Model/Migrations/` and `TempHire.Server/Migrations/` are generated for SQL Server; after switching
 provider, delete them and add a new initial migration (see [The database schema](#the-database-schema)).

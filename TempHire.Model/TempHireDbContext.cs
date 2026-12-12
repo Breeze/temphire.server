@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace TempHire.Model;
 
@@ -45,13 +46,35 @@ public class TempHireDbContext(
     public DbSet<State> States { get; set; }
     public DbSet<WorkExperienceItem> WorkExperienceItems { get; set; }
 
+    private const string SkillKey = "DescriptionKey";
+
+    /// <summary>
+    /// The rows the unique indexes cover: all but those a save has set aside, with a negative
+    /// version, while it writes the others (<see cref="SetAsideRowsTradingValuesAsync"/>).
+    /// </summary>
+    private const string NotSetAside = "[RowVersion] >= 0";
+
+    /// <summary>
+    /// The unique indexes and check constraints mirror rules of the validation metadata
+    /// (TempHire.Server/Validation/validation.metadata.json), named next to each.  The rules are
+    /// what users see; the constraints are the last resort, above all for two saves at the same
+    /// moment, neither of which sees the other's changes when it is validated.  A constraint must
+    /// never be stricter than its rule, or a valid save would fail.
+    /// </summary>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
 
         modelBuilder.Entity<StaffingResource>(b =>
         {
-            b.ToTable("StaffingResources");
+            b.ToTable("StaffingResources", t =>
+            {
+                // DATE_OF_BIRTH_REQUIRED_WITH_HIRE_DATE and ADULT_WHEN_HIRED
+                t.HasCheckConstraint("CK_StaffingResources_DateOfBirth", "[HireDate] IS NULL OR [DateOfBirth] IS NOT NULL");
+                t.HasCheckConstraint("CK_StaffingResources_HireDate", Database.IsSqlServer()
+                    ? "DATEADD(year, 18, [DateOfBirth]) <= [HireDate]"
+                    : "date([DateOfBirth], '+18 years') <= [HireDate]");
+            });
             b.HasMany(e => e.Addresses)
                 .WithOne(e => e.StaffingResource)
                 .HasForeignKey(e => e.StaffingResourceId)
@@ -87,6 +110,7 @@ public class TempHireDbContext(
                 .HasForeignKey(e => e.StateId)
                 .OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(e => e.StaffingResourceId);
+            b.HasIndex(e => new { e.StaffingResourceId, e.AddressTypeId }).IsUnique().HasFilter(NotSetAside); // ADDRESS_TYPES_DIFFERENT
         });
 
         modelBuilder.Entity<PhoneNumber>(b =>
@@ -97,37 +121,66 @@ public class TempHireDbContext(
                 .HasForeignKey(e => e.PhoneNumberTypeId)
                 .OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(e => e.StaffingResourceId);
+            b.HasIndex(e => new { e.StaffingResourceId, e.PhoneNumberTypeId }).IsUnique().HasFilter(NotSetAside); // PHONE_NUMBER_TYPES_DIFFERENT
         });
 
         modelBuilder.Entity<Rate>(b =>
         {
-            b.ToTable("Rates");
+            b.ToTable("Rates", t => t.HasCheckConstraint("CK_Rates_Amount", "[Amount] >= 0")); // RATE_NOT_NEGATIVE
             b.HasOne(e => e.RateType)
                 .WithMany()
                 .HasForeignKey(e => e.RateTypeId)
                 .OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(e => e.StaffingResourceId);
+            b.HasIndex(e => new { e.StaffingResourceId, e.RateTypeId }).IsUnique().HasFilter(NotSetAside); // RATE_TYPES_DIFFERENT
         });
 
         modelBuilder.Entity<Skill>(b =>
         {
             b.ToTable("Skills");
             b.HasIndex(e => e.StaffingResourceId);
+
+            // SKILLS_DIFFERENT: the description as the rule compares it, without regard to case or
+            // surrounding spaces.  The database computes it; the entity and the client don't have
+            // it.  The binary collation keeps the index from being stricter than the rule: the
+            // default one also takes "m2" and "m²" for the same.
+            b.Property<string>(SkillKey).HasMaxLength(200).HasComputedColumnSql(Database.IsSqlServer()
+                ? "LOWER(LTRIM(RTRIM([Description])) COLLATE Latin1_General_100_BIN2)"
+                : "LOWER(TRIM([Description]))", stored: true);
+            b.HasIndex(nameof(Skill.StaffingResourceId), SkillKey).IsUnique().HasFilter(NotSetAside);
         });
 
         modelBuilder.Entity<WorkExperienceItem>(b =>
         {
-            b.ToTable("WorkExperienceItems");
+            // WORK_EXPERIENCE_ENDS_AFTER_START
+            b.ToTable("WorkExperienceItems", t => t.HasCheckConstraint("CK_WorkExperienceItems_To", "[To] > [From]"));
             b.HasIndex(e => e.StaffingResourceId);
         });
 
-        modelBuilder.Entity<AddressType>().ToTable("AddressTypes");
-        modelBuilder.Entity<PhoneNumberType>().ToTable("PhoneNumberTypes");
-        modelBuilder.Entity<RateType>().ToTable("RateTypes");
+        // The lookups: no two entries users or code couldn't tell apart.  No rule mirrors these;
+        // the client can't save lookups.
+        modelBuilder.Entity<AddressType>(b =>
+        {
+            b.ToTable("AddressTypes");
+            b.HasIndex(e => e.Name).IsUnique();
+            b.HasIndex(e => e.DisplayName).IsUnique();
+        });
+        modelBuilder.Entity<PhoneNumberType>(b =>
+        {
+            b.ToTable("PhoneNumberTypes");
+            b.HasIndex(e => e.Name).IsUnique();
+        });
+        modelBuilder.Entity<RateType>(b =>
+        {
+            b.ToTable("RateTypes");
+            b.HasIndex(e => e.Name).IsUnique();
+            b.HasIndex(e => e.DisplayName).IsUnique();
+        });
         modelBuilder.Entity<State>(b =>
         {
             b.ToTable("States");
-            b.HasIndex(e => e.ShortName);
+            b.HasIndex(e => e.ShortName).IsUnique();
+            b.HasIndex(e => e.Name).IsUnique();
         });
 
         modelBuilder.Entity<Tenant>(b =>
@@ -174,10 +227,89 @@ public class TempHireDbContext(
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         EnforceTenant();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+
+        var trading = RowsTradingValues();
+        if (trading.Count == 0)
+        {
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+
+        // Setting rows aside and writing them is one transaction: the caller's, if there is one.
+        await using var transaction = Database.CurrentTransaction is null
+            ? await Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        await SetAsideRowsTradingValuesAsync(trading, cancellationToken);
+        var count = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// The modified rows that may trade values of a unique index with each other: several rows of
+    /// one type whose indexed values change, such as a Home and a Work address that swap types.
+    /// </summary>
+    private List<EntityEntry<AuditEntityBase>> RowsTradingValues()
+    {
+        return [.. ChangeTracker.Entries<AuditEntityBase>()
+            .Where(e => e.State == EntityState.Modified && IndexedValuesChange(e))
+            .GroupBy(e => e.Metadata)
+            .Where(g => g.Count() > 1)
+            .SelectMany(g => g)];
+
+        static bool IndexedValuesChange(EntityEntry entry)
+        {
+            return entry.Entity switch
+            {
+                Address => Changes(nameof(Address.StaffingResourceId), nameof(Address.AddressTypeId)),
+                PhoneNumber => Changes(nameof(PhoneNumber.StaffingResourceId), nameof(PhoneNumber.PhoneNumberTypeId)),
+                Rate => Changes(nameof(Rate.StaffingResourceId), nameof(Rate.RateTypeId)),
+                Skill => Changes(nameof(Skill.StaffingResourceId), nameof(Skill.Description)),
+                _ => false,
+            };
+
+            bool Changes(params string[] names) =>
+                names.Select(entry.Property).Any(p => !Equals(p.OriginalValue, p.CurrentValue));
+        }
+    }
+
+    /// <summary>
+    /// Takes the rows out of the unique indexes until they are written.  SQL Server checks an index
+    /// after each UPDATE, not at the end of the transaction, so of two rows that swap types the
+    /// first one written would be refused for the value the second still has.  A negative version
+    /// takes a row out (the indexes' filter), and the UPDATE that follows gives it its new one.
+    /// <para>
+    /// The concurrency check still holds: a row is only set aside while it has the version the
+    /// client loaded, and the UPDATE that follows looks for the version it was set aside with.
+    /// </para>
+    /// </summary>
+    private async Task SetAsideRowsTradingValuesAsync(List<EntityEntry<AuditEntityBase>> rows, CancellationToken cancellationToken)
+    {
+        foreach (var row in rows)
+        {
+            await (Task)SetAsideMethod.MakeGenericMethod(row.Metadata.ClrType).Invoke(this, [row, cancellationToken]);
+        }
+    }
+
+    private static readonly MethodInfo SetAsideMethod =
+        typeof(TempHireDbContext).GetMethod(nameof(SetAsideAsync), BindingFlags.NonPublic | BindingFlags.Instance);
+
+    private async Task SetAsideAsync<T>(EntityEntry<AuditEntityBase> row, CancellationToken cancellationToken) where T : AuditEntityBase
+    {
+        var id = (Guid)row.Property("Id").CurrentValue;
+        var version = row.Property(e => e.RowVersion);
+        var loaded = version.OriginalValue;
+        var setAside = -1 - loaded;
+
+        await Set<T>()
+            .Where(e => EF.Property<Guid>(e, "Id") == id && e.RowVersion == loaded)
+            .ExecuteUpdateAsync(u => u.SetProperty(e => e.RowVersion, setAside), cancellationToken);
+        version.OriginalValue = setAside;
     }
 
     /// <summary>

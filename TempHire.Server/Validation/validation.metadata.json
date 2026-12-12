@@ -9,6 +9,7 @@
     "Addresses are U.S. addresses: a state, and a U.S. ZIP code.  Phone numbers are U.S. numbers in one field, area code included, in any of the common ways to write one: 10 digits; with dashes, dots or spaces between area code, prefix and line number, the same separator throughout; or the area code in parentheses, (206) 555-1234 or (206)555-1234.  Any of these may start with the country code, 1 or +1.  The clients rewrite a valid number as (206) 555-1234 when the user leaves the field, and the server's save stores every phone number that way (PhoneNumberFormatter).  The pattern has no backreferences: it runs in JavaScript and .NET, which treat a reference to a group that didn't match differently.",
     "The phone number is also a possible North American Numbering Plan number.  The area code starts with 2-9 and isn't one the plan never assigns as an area code: N11 (211-911, service codes like 411 and 911), N9X (second digit 9, reserved for expanding the plan), 37X and 96X (reserved blocks) or 950.  The exchange, the next three digits, starts with 2-9 and isn't N11, 950 (carrier access) or 958/959 (plant test).  555 is a valid exchange, fictional numbers 555-0100 to 555-0199 included.  The last four digits can be anything.  Codes that are merely unassigned today are allowed: the plan may assign them.  The lookahead after the country code checks the digits wherever the separators are, and the alternatives after it check the format.",
     "Rules about a resource's addresses, phone numbers and rates read them with store('Address'), store('PhoneNumber') and store('Rate'), filtered by staffingResourceId, not with the navigation properties model.addresses, model.phoneNumbers and model.rates.  On the client both would do: Breeze keeps the navigation properties current.  On the server they are empty or partial during a save: the resource comes from the save bundle, or from the database without its children, and nothing links them.  store(type) is what sees a resource's addresses as they will be after the save, the stored ones included (SaveValidationStore).  With model.addresses, a new Home address next to a stored one would be saved.  Each resource's address, phone number and rate types are different (ADDRESS_TYPES_DIFFERENT, PHONE_NUMBER_TYPES_DIFFERENT, RATE_TYPES_DIFFERENT), and these are rules on the resource, not the unique validator on the type: unique compares a value with every entity of the type in the store, and a type is only unique within a resource.",
+    "A resource's skills are different too (SKILLS_DIFFERENT), compared without regard to case or to spaces around them: 'sql ' is the same skill as 'SQL'.  Skills without a description are left out: [Required] reports each of those, and two new, still empty ones are not the same skill.",
     "A date of birth is a plausible one: not in the future, and not further back than the longest documented human life, 122 years and 164 days, so no more than 123 years ago.",
     "Work experience: From is required (a non-nullable column, so Breeze requires it), To is optional (empty while it is the current job) and after From.  Neither is in the future.  A job doesn't start before the date of birth; without one, From goes back no more than 123 years, as a date of birth does.  The date-of-birth rule is checked from both sides: on the work experience (WORK_EXPERIENCE_STARTS_AFTER_BIRTH, shown on its From) and on the resource (BORN_BEFORE_WORK_EXPERIENCE, shown on its date of birth).  The server validates a resource whenever any of its children are saved, but a child only when it is in the save, so the resource's rule is what catches a date of birth changed on its own.",
     "A rate's amount has at most two decimal places, like its decimal(18,2) column; the server would otherwise round it without a word.  The comparison allows for floating-point error: the expression sees a double on both sides."
@@ -108,6 +109,19 @@
             "context": {
               "expression": "isUnique(store('Rate').filter(r => r.staffingResourceId === model.id), r => r.rateTypeId)",
               "messageTemplate": "A staffing resource must have only one rate per type"
+            }
+          }
+        ]
+      },
+      {
+        "group": "skills",
+        "rules": [
+          {
+            "validator": "expression",
+            "id": "SKILLS_DIFFERENT",
+            "context": {
+              "expression": "isUnique(store('Skill').filter(s => s.staffingResourceId === model.id && s.description?.trim()), s => s.description.trim().toLowerCase())",
+              "messageTemplate": "A staffing resource must have each skill only once"
             }
           }
         ]

@@ -14,10 +14,7 @@ namespace TempHire.Server.Tests;
 /// </summary>
 public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
 {
-    private static readonly Guid MobileTypeId = Guid.NewGuid();
-
-    public PhoneNumberUpdateToolsTests() =>
-        _db.Store(new PhoneNumberType { Id = MobileTypeId, Name = "Mobile" });
+    private static readonly Guid MobileTypeId = SaveFixture.MobilePhoneNumberTypeId;
 
     // ------------------------------------------------------------------------------------------
     // Step 2: which phone number
