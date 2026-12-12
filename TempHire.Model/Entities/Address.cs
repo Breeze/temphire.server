@@ -40,7 +40,7 @@ public class Address : AuditEntityBase, IHasRoot<StaffingResource>
     public State State { get; set; }
 
     [NotMapped]
-    public object Root => StaffingResource;
+    public StaffingResource Root => StaffingResource;
 
     // The DevForce version's Validate checked that a state was chosen.  That rule is now in the
     // validation metadata (TempHire.Server/Validation/validation.metadata.json, Address.stateId),

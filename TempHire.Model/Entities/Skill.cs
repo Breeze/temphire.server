@@ -19,5 +19,5 @@ public class Skill : AuditEntityBase, IHasRoot<StaffingResource>
     public StaffingResource StaffingResource { get; set; }
 
     [NotMapped]
-    public object Root => StaffingResource;
+    public StaffingResource Root => StaffingResource;
 }

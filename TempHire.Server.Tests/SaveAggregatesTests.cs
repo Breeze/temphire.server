@@ -151,7 +151,7 @@ public sealed class SaveAggregatesTests : IDisposable
     {
         public Guid Id { get; set; }
         public Guid CustomerId { get; set; }
-        object IHasRoot.Root => null;
+        Customer IHasRoot<Customer>.Root => null;
     }
 
     private sealed class Visit : AuditEntityBase

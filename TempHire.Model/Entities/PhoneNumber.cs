@@ -33,5 +33,5 @@ public class PhoneNumber : AuditEntityBase, IHasRoot<StaffingResource>
     public PhoneNumberType PhoneNumberType { get; set; }
 
     [NotMapped]
-    public object Root => StaffingResource;
+    public StaffingResource Root => StaffingResource;
 }
