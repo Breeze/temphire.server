@@ -40,11 +40,14 @@ C4Context
   Rel(editor, temphire, "Uses", "Browser")
   Rel(reader, temphire, "Uses", "Browser")
   Rel(mcpClient, temphire, "Calls Quinn's tools", "MCP, OAuth 2.1")
-  Rel(temphire, model, "Asks, with the tools it may call", "HTTPS")
+  Rel(temphire, model, "Asks, with the tools it may call", "HTTPS (Ollama: HTTP)")
   Rel(temphire, photon, "Completes U.S. addresses", "HTTPS")
 
-  UpdateRelStyle(temphire, model, $offsetY="-75")
-  UpdateRelStyle(temphire, photon, $offsetY="-75")
+  UpdateRelStyle(editor, temphire, $offsetX="-20", $offsetY="20")
+  UpdateRelStyle(reader, temphire, $offsetX="10")
+  UpdateRelStyle(mcpClient, temphire, $offsetX="15", $offsetY="25")
+  UpdateRelStyle(temphire, model, $offsetX="-95", $offsetY="50")
+  UpdateRelStyle(temphire, photon, $offsetX="-65", $offsetY="50")
   UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
 ```
 
@@ -99,9 +102,18 @@ C4Container
   Rel(mcpClient, server, "Calls tools", "MCP/HTTPS, token")
   Rel(server, identity, "Reads and writes", "EF Core")
   Rel(server, business, "Reads and writes", "EF Core")
-  Rel(server, model, "Chat with tool calls", "HTTPS")
+  Rel(server, model, "Chat with tool calls", "HTTPS (Ollama: HTTP)")
   Rel(server, photon, "Address search", "HTTPS")
 
+  UpdateRelStyle(user, angular, $offsetX="10", $offsetY="15")
+  UpdateRelStyle(user, react, $offsetX="-35", $offsetY="35")
+  UpdateRelStyle(angular, server, $offsetX="5", $offsetY="-10")
+  UpdateRelStyle(react, server, $offsetX="5")
+  UpdateRelStyle(mcpClient, server, $offsetX="-55", $offsetY="25")
+  UpdateRelStyle(server, identity, $offsetX="-40", $offsetY="-10")
+  UpdateRelStyle(server, business, $offsetX="-40", $offsetY="-10")
+  UpdateRelStyle(server, model, $offsetX="35", $offsetY="5")
+  UpdateRelStyle(server, photon, $offsetX="5")
   UpdateElementStyle(gap, $bgColor="transparent", $borderColor="transparent", $fontColor="transparent")
   %% One boundary per row: with more, Mermaid splits the screen width between them
   UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
@@ -130,50 +142,87 @@ C4Container
 
 **For developers working on the server, and for security review**: how a request is
 authenticated, authorized, confined to its tenant and validated.  Quinn appears here as one
-component; [Quinn's architecture](QUINN-ARCHITECTURE.md) opens it up.
+component, with what it uses; [Quinn's architecture](QUINN-ARCHITECTURE.md) opens it up.
 
 ```mermaid
 %%{init: {"c4": {"c4ShapeMargin": 60, "diagramMarginX": 20}}}%%
 C4Component
   title TempHire server - components
 
-  ContainerDb(identity, "Identity database", "SQL Server", "Users, roles, OAuth clients, consents, tokens")
+  %% The empty, invisible cells (gap...) leave room, so that no line runs through a box
+  Container(gapTopLeft, "", "", "")
   System_Ext(mcpClient, "External MCP client", "e.g. Claude Code")
   Container(spa, "Angular or React client", "Breeze JS", "Single-page app")
+  ContainerDb(identity, "Identity database", "SQL Server", "Users, roles, OAuth clients, consents, tokens")
+  Container(gapClients, "", "", "")
   System_Ext(photon, "Photon", "Geocoder")
 
   Container_Boundary(server, "TempHire server") {
-    Component(address, "Address suggestions", "AddressController, PhotonAddressSuggester", "api/address/suggest, editors only, cached")
-    Component(authz, "Token and policy checks", "OpenIddict validation, AudienceCheck, TempHirePolicies", "A valid token for this resource, /api or /mcp; role policies; deny by default")
     Component(oauth, "Authorization server", "ASP.NET Core Identity, OpenIddict", "Sign-in page, connect/authorize, token, register; TokenClaims puts roles and tenant_id in the token")
-    Component(breeze, "Breeze API", "ModelController, LookupsController, ResourceMgtController", "Metadata, lookups, queries within BreezeQueryLimits, SaveChanges")
-    Component(quinn, "Quinn", "AgentController, QuinnAgent, MCP server at /mcp", "The AI assistant and its tools")
-    Component(validation, "Validation", "IdeaBlade.Validation, ValidationController", "Rules from validation.metadata.json and data annotations; served to the clients")
+    Component(authz, "Token and policy checks", "OpenIddict validation, AudienceCheck, TempHirePolicies", "A valid token for this resource, /api or /mcp; role policies; deny by default")
+    Component(address, "Address suggestions", "AddressController, PhotonAddressSuggester", "api/address/suggest, editors only, cached; completes addresses for Quinn too")
+    Component(breeze, "Breeze API", "ModelController, LookupsController, ResourceMgtController, ValidationController", "Metadata, lookups, validation rules, queries within BreezeQueryLimits, SaveChanges")
     Component(dbctx, "Tenant-filtered data access", "TempHireDbContext, HttpCurrentTenant", "Global query filter on TenantId; stamps new rows; refuses writes to another tenant's rows")
+    Component(quinn, "Quinn", "AgentController, QuinnAgent, MCP server at /mcp", "The AI assistant and its tools")
+    Component(validation, "Validation", "IdeaBlade.Validation", "Rules from validation.metadata.json and data annotations")
     Component(save, "Save interceptor", "TempHirePersistenceManager, SaveAggregates, SaveValidationStore, PhoneNumberFormatter", "Editors only, entity types, audit columns, row version; validates the database as it will be after the save; writes phone numbers as (206) 555-1234")
+    Component(gapServer, "", "", "")
   }
 
-  Boundary(data, "Business data") {
-    ContainerDb(business, "Business database", "SQL Server", "Staffing data, Quinn's usage")
+  Boundary(outside, "Business data and language model") {
+    Container(gapBottom, "", "", "")
+    System_Ext(model, "Language model", "Claude or Ollama")
+    ContainerDb(business, "Business database", "SQL Server", "Tenants, staffing data, Quinn's usage")
   }
 
-  Rel(spa, oauth, "Signs in", "OAuth 2.1, PKCE")
-  Rel(spa, authz, "API calls", "Bearer token")
   Rel(mcpClient, authz, "MCP calls", "Bearer token")
+  %% Rel_Back draws the line from the other end, so that it bends away from the boxes between
+  Rel_Back(authz, spa, "API calls", "Bearer token")
+  Rel(spa, oauth, "Signs in", "OAuth 2.1, PKCE")
+  Rel(mcpClient, oauth, "Registers, signs in", "OAuth 2.1, PKCE")
   Rel(oauth, identity, "Users, clients, tokens")
+  Rel(oauth, dbctx, "Finds the company")
   Rel(authz, address, "Editors")
   Rel(authz, breeze, "Authorized")
   Rel(authz, quinn, "Authorized")
   Rel(breeze, dbctx, "Queries")
   Rel(breeze, save, "SaveChanges")
+  Rel(breeze, validation, "Serves the rules")
   Rel(quinn, dbctx, "Tool queries")
-  Rel(quinn, save, "Address and phone number changes")
+  Rel(quinn, save, "Changes")
+  Rel(quinn, address, "Completes an address")
+  Rel(quinn, business, "Usage", "EF Core")
+  Rel(quinn, model, "Chat with tool calls", "HTTPS (Ollama: HTTP)")
   Rel(save, validation, "Checks the rules")
   Rel(save, dbctx, "Writes")
-  Rel(dbctx, business, "SQL", "EF Core")
+  Rel_Back(business, dbctx, "SQL", "EF Core")
   Rel(address, photon, "Search", "HTTPS")
 
-  UpdateRelStyle(oauth, identity, $offsetX="-110", $offsetY="-90")
+  UpdateRelStyle(mcpClient, authz, $offsetX="7", $offsetY="-60")
+  UpdateRelStyle(authz, spa, $offsetX="-15", $offsetY="-20")
+  UpdateRelStyle(spa, oauth, $offsetX="50", $offsetY="-110")
+  UpdateRelStyle(mcpClient, oauth, $offsetX="25", $offsetY="25")
+  UpdateRelStyle(oauth, identity, $offsetX="5", $offsetY="-15")
+  UpdateRelStyle(oauth, dbctx, $offsetX="45", $offsetY="30")
+  UpdateRelStyle(authz, address, $offsetY="-10")
+  UpdateRelStyle(authz, breeze, $offsetX="30")
+  UpdateRelStyle(authz, quinn, $offsetX="10", $offsetY="10")
+  UpdateRelStyle(breeze, dbctx, $offsetY="5")
+  UpdateRelStyle(breeze, save, $offsetX="-10", $offsetY="-5")
+  UpdateRelStyle(breeze, validation, $offsetX="5")
+  UpdateRelStyle(quinn, dbctx, $offsetX="-20", $offsetY="-10")
+  UpdateRelStyle(quinn, save, $offsetX="5", $offsetY="25")
+  UpdateRelStyle(quinn, address, $offsetX="5")
+  UpdateRelStyle(quinn, business, $offsetX="10")
+  UpdateRelStyle(quinn, model, $offsetX="-135", $offsetY="50")
+  UpdateRelStyle(save, validation, $offsetX="-45", $offsetY="10")
+  UpdateRelStyle(save, dbctx, $offsetX="5")
+  UpdateRelStyle(business, dbctx, $offsetX="-25", $offsetY="-25")
+  UpdateRelStyle(address, photon, $offsetX="10", $offsetY="-15")
+  UpdateElementStyle(gapTopLeft, $bgColor="transparent", $borderColor="transparent", $fontColor="transparent")
+  UpdateElementStyle(gapClients, $bgColor="transparent", $borderColor="transparent", $fontColor="transparent")
+  UpdateElementStyle(gapServer, $bgColor="transparent", $borderColor="transparent", $fontColor="transparent")
+  UpdateElementStyle(gapBottom, $bgColor="transparent", $borderColor="transparent", $fontColor="transparent")
   %% One boundary per row: with more, Mermaid splits the screen width between them
   UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
 ```
@@ -182,7 +231,7 @@ Following one request through it:
 
 1. **Sign-in** (`SignInController`, `AuthorizationController`, OpenIddict over ASP.NET Core
    Identity).  `TokenClaims` writes the user's roles and company (`tenant_id`, a GUID found by
-   `TenantResolver` from the email domain) into every access token it issues or refreshes, so a
+   `TenantResolver` from the email domain, in the business database) into every access token it issues or refreshes, so a
    role change takes effect at the next refresh.  Tokens last 30 minutes and name the resources
    they are for (RFC 8707): the app's tokens name `/api` and `/mcp`, an MCP client's only `/mcp`.
    See [Users and sign-in](../README.md#users-and-sign-in).
@@ -236,15 +285,19 @@ Mermaid lays a C4 diagram out by itself, so the order of the elements is the lay
 - **Shapes fill rows** of `$c4ShapeInRow`, in the order they are declared: the ones outside any
   boundary first, then each boundary below the one before (`$c4BoundaryInRow="1"`).  Relations are
   drawn as near-straight lines, so a box between two connected boxes gets a line through it.
-  Declare connected boxes next to each other, and where a row needs an empty cell, use the
-  invisible `gap` element these diagrams already have (`UpdateElementStyle` with transparent
+  Declare connected boxes next to each other, and where a row needs an empty cell, use an
+  invisible `gap` element as these diagrams already do (`UpdateElementStyle` with transparent
   colours).
+- **A line bends towards the box it starts from.**  Where that takes it through another box,
+  `Rel_Back`, with the two boxes swapped, draws the same arrow from the other end.  The first
+  relation is the exception: it is drawn straight.
 - **Keep one boundary per row.**  Mermaid shares the viewer's screen width between the boundaries
   in a row, so with two the same diagram falls to one column on a laptop, and its lines cross.
   A boundary's first row also goes on counting from the last row of the boundary above, so fill
   that row (with a `gap` if need be) when the next boundary should start with a full row.
 - **The margins** (`c4ShapeMargin` 60, `diagramMarginX` 20; 70 for the system context) keep three
   shapes in a row on screens from 1024 pixels wide (1093 for the system context); wider margins
-  push that up.  The first relation is drawn straight, the others bend a little, and
-  `UpdateRelStyle` moves a label that lands on a box.
+  push that up.
+- **`UpdateRelStyle` moves the labels** off the lines, the boxes and each other.  The offsets are
+  from where Mermaid puts a label, so check them again after moving a box or changing a label.
 - **Check the result** in GitHub's preview, at a normal and a narrow window, before merging.

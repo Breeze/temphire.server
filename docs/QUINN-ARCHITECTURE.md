@@ -53,16 +53,24 @@ C4Component
   }
 
   Rel(spa, agentApi, "Conversation, answers", "HTTPS, user's token")
-  Rel(agentApi, budgets, "Checks before, records after")
+  Rel(agentApi, budgets, "Checks, records")
   Rel(agentApi, questions, "The user's answer")
   Rel(agentApi, agent, "Asks")
-  Rel(agent, mcp, "Lists and calls tools", "MCP over HTTP, user's token")
+  Rel(agent, mcp, "Lists, calls tools", "MCP over HTTP")
   Rel(agent, chat, "Messages and tools")
   Rel(agent, questions, "Waits for the answer")
-  Rel(chat, model, "Chat with tool calls", "HTTPS")
+  Rel(chat, model, "Chat with tool calls", "HTTPS (Ollama: HTTP)")
   Rel(budgets, business, "Usage rows", "EF Core")
 
-  UpdateRelStyle(spa, agentApi, $offsetY="50")
+  UpdateRelStyle(spa, agentApi, $offsetY="-65")
+  UpdateRelStyle(agentApi, budgets, $offsetX="-30", $offsetY="-10")
+  UpdateRelStyle(agentApi, questions, $offsetX="-45", $offsetY="-10")
+  UpdateRelStyle(agentApi, agent, $offsetX="5")
+  UpdateRelStyle(agent, mcp, $offsetX="-40", $offsetY="-30")
+  UpdateRelStyle(agent, chat, $offsetX="-50", $offsetY="-10")
+  UpdateRelStyle(agent, questions, $offsetX="10", $offsetY="-15")
+  UpdateRelStyle(chat, model, $offsetX="10")
+  UpdateRelStyle(budgets, business, $offsetX="5", $offsetY="-25")
   %% One boundary per row: with more, Mermaid splits the screen width between them
   UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
 ```
@@ -100,16 +108,18 @@ C4Component
   Container_Boundary(server, "TempHire server") {
     Component(tokens, "Token checks", "OpenIddict validation, AudienceCheck", "A valid token issued for /mcp, else 401 pointing at the resource metadata")
     Component(mcp, "MCP server at /mcp", "MCP C# SDK, streamable HTTP, stateless", "McpAccessRules: Editor or Reader to call tools; update tools listed and callable for editors only")
-    Component(write, "Address update tools", "StaffingResourceChoiceTools, AddressUpdateTools, McpUserInput", "choose_staffing_resource first (the user picks or confirms the person), then complete_address, choose_address_to_update, update_staffing_resource_address; the user picks and confirms by elicitation")
+    %% The empty, invisible cells (gap...) leave room, so that no line runs through a box
+    Component(gapTools, "", "", "")
     Component(read, "Read tools", "StaffingTools, EF Core LINQ", "search_staffing_resources, get_staffing_resource, list_skills, rate_statistics, count_by_location, search_work_history")
+    Component(write, "Address update tools", "StaffingResourceChoiceTools, AddressUpdateTools, McpUserInput", "choose_staffing_resource first (the user picks or confirms the person), then complete_address, choose_address_to_update, update_staffing_resource_address; the user picks and confirms by elicitation")
     Component(writePhone, "Phone number update tools", "PhoneNumberUpdateTools, PhoneNumberFormatter", "After choose_staffing_resource: format_phone_number, choose_phone_number_to_update, update_staffing_resource_phone_number; the new number checked with the phone number rules and written as (206) 555-1234 first")
-    Component(save, "Save interceptor", "TempHirePersistenceManager", "Editor check, audit, row version, validation, as for any client save; phone numbers as (206) 555-1234")
-    %% An empty, invisible cell, so that no line runs through a box
-    Component(gap, "", "", "")
+    Component(gapData, "", "", "")
     Component(dbctx, "Tenant-filtered data access", "TempHireDbContext", "Global query filter on the token's tenant")
+    Component(save, "Save interceptor", "TempHirePersistenceManager", "Editor check, audit, row version, validation, as for any client save; phone numbers as (206) 555-1234")
   }
 
   Boundary(data, "Business data") {
+    Container(gapBusiness, "", "", "")
     ContainerDb(business, "Business database", "SQL Server")
   }
 
@@ -125,12 +135,27 @@ C4Component
   Rel(writePhone, dbctx, "Reads the phone number")
   Rel(writePhone, save, "Saves after the user confirms", "Breeze save bundle")
   Rel(save, dbctx, "Writes")
-  Rel(write, photon, "Completes the new address", "HTTPS")
+  %% Rel_Back draws the line from the other end, so that it bends away from the boxes between
+  Rel_Back(photon, write, "Completes the new address", "HTTPS")
   Rel(dbctx, business, "SQL", "EF Core")
 
-  UpdateRelStyle(write, dbctx, $offsetY="50")
-  UpdateRelStyle(writePhone, save, $offsetY="-95")
-  UpdateElementStyle(gap, $bgColor="transparent", $borderColor="transparent", $fontColor="transparent")
+  UpdateRelStyle(write, dbctx, $offsetX="-108", $offsetY="-42")
+  UpdateRelStyle(agent, tokens, $offsetX="5", $offsetY="-35")
+  UpdateRelStyle(mcpClient, tokens, $offsetX="15", $offsetY="25")
+  UpdateRelStyle(tokens, mcp, $offsetX="-45", $offsetY="-10")
+  UpdateRelStyle(mcp, write, $offsetX="5")
+  UpdateRelStyle(mcp, writePhone, $offsetX="-5")
+  UpdateRelStyle(mcp, read, $offsetX="10", $offsetY="15")
+  UpdateRelStyle(read, dbctx, $offsetY="10")
+  UpdateRelStyle(write, save, $offsetX="-5")
+  UpdateRelStyle(writePhone, dbctx, $offsetX="-140", $offsetY="-3")
+  UpdateRelStyle(writePhone, save, $offsetX="5")
+  UpdateRelStyle(save, dbctx, $offsetX="-10", $offsetY="-10")
+  UpdateRelStyle(photon, write, $offsetX="10", $offsetY="50")
+  UpdateRelStyle(dbctx, business, $offsetX="10")
+  UpdateElementStyle(gapTools, $bgColor="transparent", $borderColor="transparent", $fontColor="transparent")
+  UpdateElementStyle(gapData, $bgColor="transparent", $borderColor="transparent", $fontColor="transparent")
+  UpdateElementStyle(gapBusiness, $bgColor="transparent", $borderColor="transparent", $fontColor="transparent")
   %% One boundary per row: with more, Mermaid splits the screen width between them
   UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
 ```
@@ -179,7 +204,7 @@ sequenceDiagram
   A->>Q: Ask, with the token,<br/>company and roles
   Q->>M: Connect, list tools<br/>(user's token)
   M->>M: Token for /mcp?<br/>Tools for the role
-  M-->>Q: The read tools
+  M-->>Q: The tools for<br/>the user's role
   Q->>L: System prompt,<br/>conversation, tools
   L-->>Q: search_staffing_resources<br/>(skill: SQL)
   Q->>M: tools/call<br/>(user's token)
@@ -229,7 +254,7 @@ sequenceDiagram
   participant A as AgentController
   participant Q as QuinnAgent<br/>(MCP client)
   participant L as Language<br/>model
-  participant W as AddressUpdateTools<br/>(/mcp)
+  participant W as Update tools<br/>(/mcp)
   participant P as Photon
   participant S as TempHire<br/>PersistenceManager
 
@@ -237,8 +262,12 @@ sequenceDiagram
   C->>A: POST api/agent/chat<br/>(user's token)
   A->>Q: Ask
   Q->>L: System prompt,<br/>conversation, tools
-  L-->>Q: choose_staffing_resource,<br/>then complete_address<br/>(908 W Capital Way, Tacoma)
+  L-->>Q: choose_staffing_resource<br/>(Ann Lee)
   Q->>W: tools/call
+  Note over W: StaffingResourceChoiceTools.<br/>One person of that full name:<br/>no question
+  W-->>Q: The person's id
+  L-->>Q: complete_address<br/>(908 W Capital Way, Tacoma)
+  Q->>W: tools/call<br/>(AddressUpdateTools from here)
   W->>P: Search
   P-->>W: One match<br/>(several: the user picks)
   Note over W: No house number or ZIP code<br/>from Photon: the typed ones<br/>(the ZIP code if in the same state)
@@ -269,23 +298,23 @@ sequenceDiagram
   Q-->>C: text lines, done
 ```
 
-- **Steps 5-9: the new address before the address to change.**  `complete_address` comes before
+- **Steps 8-12: the new address before the address to change.**  `complete_address` comes before
   `choose_address_to_update`, as `format_phone_number` does for phone numbers: an address Photon
   can't complete, or a Photon that is down, ends the change before the user has picked which
   address.
-- **Steps 8-9: Photon's gaps are filled from what the user typed.**  OpenStreetMap's U.S. house
+- **Steps 11-12: Photon's gaps are filled from what the user typed.**  OpenStreetMap's U.S. house
   numbers have gaps, so a match may be only the street, or have no ZIP code.  It then gets the
   house number the user gave first, and a ZIP code they gave after it if that ZIP code is in the
   match's state, so "908 W Capital Way, Tacoma" completes to that house, not to the street.  The address service does this
   (`PhotonAddressSuggester`), not the tool, so the address form's completion fills the same gaps
   from what the editor types into Address 1.  See
   [Address completion](../README.md#address-completion).
-- **Steps 7-9: Photon down isn't "no match".**  If Photon doesn't answer in time, answers with an
+- **Steps 10-12: Photon down isn't "no match".**  If Photon doesn't answer in time, answers with an
   error, or the circuit breaker has stopped asking it, `complete_address` returns
   `serviceUnavailable` with the reason (*Photon at photon.komoot.io didn't answer within 3
   seconds.*), and its message tells the model to pass that on and send the user to their
   administrator, not to ask them to check the address.
-- **Steps 16-22: the user answers, not the model.**  The confirmation is an
+- **Steps 19-25: the user answers, not the model.**  The confirmation is an
   [MCP elicitation](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation):
   the tool asks the user through the MCP client in the middle of its call.  `QuinnAgent`'s
   elicitation handler puts the question in the answer stream and waits in `QuinnQuestions` for the
@@ -294,16 +323,16 @@ sequenceDiagram
   The choices (which address, which of several Photon matches) go the same way.  The agent calls
   the tool again with the access token the answer was posted with, as the first one may have
   expired while the question was open.
-- **Step 23: an answer counts only for its question.**  The request state is the question's
+- **Step 26: an answer counts only for its question.**  The request state is the question's
   fingerprint (the person, the address, its row version and the new values), protected with
   ASP.NET Core Data Protection for that user for 15 minutes (`McpUserInput`).  A client can't
   answer a question it was never asked, and an address changed in the meantime is asked about
   again.
-- **Steps 15 and 25: checked twice.**  The tool checks the role, the tenant, the person and the
+- **Steps 18 and 28: checked twice.**  The tool checks the role, the tenant, the person and the
   validation rules before it asks, so the user is never asked to confirm a change that can't be
   saved; the save interceptor checks them again on the write, and the row version turns a change
   someone else made meanwhile into a conflict that saves nothing.
-- **Step 28: what was saved comes from the tool, not the model.**  `ToolResultChanges` reads it
+- **Step 31: what was saved comes from the tool, not the model.**  `ToolResultChanges` reads it
   from the tool result's `changed` list as soon as the tool returns, so a later question in the
   same model response doesn't hold it up.  The client refreshes what it shows, and keeps each
   change's summary with the answer, so the next question's conversation says what was saved.
