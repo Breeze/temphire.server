@@ -73,3 +73,13 @@ public interface IHasRoot
 {
     object Root { get; }
 }
+
+/// <summary>
+/// Marks a child entity that belongs to the aggregate <typeparamref name="TRoot"/> is the root of.
+/// Every child the client can save implements it.  A save locks the aggregates it concerns and
+/// validates them as a whole, and this is how it knows them
+/// (TempHire.Server/Persistence/SaveAggregates.cs).  The child needs one foreign key to the root.
+/// </summary>
+public interface IHasRoot<TRoot> : IHasRoot where TRoot : AuditEntityBase
+{
+}

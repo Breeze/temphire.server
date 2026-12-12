@@ -50,4 +50,9 @@
     <ProjectReference Include="..\TempHire.Model\TempHire.Model.csproj" />
   </ItemGroup>
 
+  <!-- The tests use SaveAggregates and SaveValidationStore with a model of their own. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="TempHire.Server.Tests" />
+  </ItemGroup>
+
 </Project>

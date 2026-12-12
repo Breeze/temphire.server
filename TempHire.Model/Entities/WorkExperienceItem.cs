@@ -4,7 +4,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace TempHire.Model;
 
 /// <summary>Ported from <c>DomainModel/WorkExperienceItem.cs</c>.</summary>
-public class WorkExperienceItem : AuditEntityBase, IHasRoot
+public class WorkExperienceItem : AuditEntityBase, IHasRoot<StaffingResource>
 {
     [Key]
     [DatabaseGenerated(DatabaseGeneratedOption.None)]
