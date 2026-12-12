@@ -50,7 +50,7 @@ public class TempHireDbContext(
     /// <summary>
     /// The unique indexes and check constraints mirror rules of the validation metadata
     /// (TempHire.Server/Validation/validation.metadata.json), named next to each.  The rules are
-    /// what users see; the constraints are the last resort, above all for two saves at the same
+    /// what users see; the constraints are the last resort, above all for two writes at the same
     /// moment, neither of which sees the other's changes when it is validated.  A constraint must
     /// never be stricter than its rule, or a valid save would fail.
     /// </summary>

@@ -237,10 +237,51 @@ public class TempHirePersistenceManager(
         _bundleRead = true;
         EnsureMaySave();
         StampAuditColumns(saveMap);
+        await LockResourcesAsync(saveMap, cancellationToken);
         await ValidateSaveAsync(saveMap, cancellationToken);
         FormatPhoneNumbers(saveMap);
 
         return await base.BeforeSaveEntitiesAsync(saveMap, cancellationToken);
+    }
+
+    /// <summary>
+    /// Makes saves of the same staffing resource take turns, from before they are validated until they
+    /// are committed.
+    /// <para>
+    /// Without it, two users can each delete a different one of a resource's last two addresses at
+    /// the same moment.  Both saves are validated before either is written, both see an address left,
+    /// and the resource ends up with none.  Here the second save waits for the first to commit, then
+    /// validates against what it left, and is refused with the rule's message.
+    /// </para>
+    /// <para>
+    /// The lock is the one SQL Server puts on any row a transaction updates, held until the
+    /// transaction ends (<see cref="OneTransaction"/>).  The update sets the version to itself, so it
+    /// changes nothing.  It works because every rule that reads other rows is about one resource and
+    /// its children; a rule that compares resources with each other would need more.
+    /// </para>
+    /// <para>
+    /// Not the serializable isolation level, which closes the gap too, but by locking the ranges of rows
+    /// the validation read.  Saves of unrelated resources then deadlocked often when measured.
+    /// </para>
+    /// </summary>
+    private async Task LockResourcesAsync(Dictionary<Type, List<EntityInfo>> saveMap, CancellationToken cancellationToken)
+    {
+        // A resource this save adds isn't in the database yet, so no one else can be saving it.
+        var added = saveMap.SelectMany(kv => kv.Value)
+            .Where(info => info.EntityState == EntityState.Added)
+            .Select(info => info.Entity)
+            .OfType<StaffingResource>()
+            .Select(resource => resource.Id)
+            .ToHashSet();
+
+        // One at a time and always in the same order: otherwise two saves that each move a child
+        // between the same two resources could each hold the one the other waits for.
+        foreach (var id in SaveValidationStore.ResourcesConcerned(saveMap).Where(id => !added.Contains(id)).Order())
+        {
+            await Context.StaffingResources
+                .Where(resource => resource.Id == id)
+                .ExecuteUpdateAsync(u => u.SetProperty(r => r.RowVersion, r => r.RowVersion), cancellationToken);
+        }
     }
 
     /// <summary>
@@ -351,8 +392,9 @@ public class TempHirePersistenceManager(
 
     /// <summary>
     /// Writes the save.  If the database refuses it - one of the constraints that mirror the rules
-    /// (<c>TempHireDbContext.OnModelCreating</c>) - another save got in between this one's validation
-    /// and its writing.  Its changes can be read now, so validating again finds the rule that is
+    /// (<c>TempHireDbContext.OnModelCreating</c>) - something else wrote between this one's validation
+    /// and its writing.  Not another save through here, which waits its turn
+    /// (<see cref="LockResourcesAsync"/>), but a script or another program might.  Its changes can be read now, so validating again finds the rule that is
     /// broken, and the user gets that rule's message on the entity it is about instead of the
     /// database's.  If no rule is broken, the database's error stands.
     /// </summary>

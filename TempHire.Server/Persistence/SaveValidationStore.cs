@@ -74,18 +74,7 @@ internal sealed class SaveValidationStore : IValidationEntityStore, IValidationE
             .Select(info => ((StaffingResource)info.Entity).Id)
             .ToHashSet();
 
-        // The resources concerned: those in the save, and those a changed child belongs to now or
-        // belonged to before (a child moved to another resource leaves its old one).
-        var resourceIds = pending
-            .SelectMany(info => info.Entity switch
-            {
-                StaffingResource resource => [resource.Id],
-                IHasRoot => new[] { ResourceIdOf(info.Entity), OriginalResourceId(info) }.OfType<Guid>(),
-                _ => [],
-            })
-            .Where(id => !deletedResources.Contains(id))
-            .Distinct()
-            .ToList();
+        var resourceIds = ResourcesConcerned(saveMap).Where(id => !deletedResources.Contains(id)).ToList();
 
         var live = pending.Where(info => info.EntityState != EntityState.Deleted).Select(info => info.Entity).ToList();
         var savedResources = live.OfType<StaffingResource>().Select(r => r.Id).ToHashSet();
@@ -110,6 +99,20 @@ internal sealed class SaveValidationStore : IValidationEntityStore, IValidationE
 
         return new SaveValidationStore(context, pending, [.. live, .. storedResources], storedChildren);
     }
+
+    /// <summary>
+    /// The staffing resources a save concerns: those in it, and those a changed child belongs to now
+    /// or belonged to before (a child moved to another resource leaves its old one).
+    /// </summary>
+    public static IEnumerable<Guid> ResourcesConcerned(Dictionary<Type, List<EntityInfo>> saveMap) =>
+        saveMap.SelectMany(kv => kv.Value)
+            .SelectMany(info => info.Entity switch
+            {
+                StaffingResource resource => [resource.Id],
+                IHasRoot => new[] { ResourceIdOf(info.Entity), OriginalResourceId(info) }.OfType<Guid>(),
+                _ => [],
+            })
+            .Distinct();
 
     /// <summary>The entities to validate.</summary>
     public IReadOnlyList<object> Entities { get; }
