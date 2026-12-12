@@ -219,7 +219,9 @@ public class TempHirePersistenceManager(
     /// Has Breeze start a transaction before the save is validated, and commit it once everything is
     /// written.  Breeze's default is none, which leaves it to EF Core to write all or nothing.  But
     /// rows that trade values, such as two addresses that swap types, are written in two steps, which
-    /// must succeed or fail together (<c>TempHire.Model/UniqueValueSwaps.cs</c>).
+    /// must succeed or fail together (<c>TempHire.Model/UniqueValueSwaps.cs</c>).  And the lock on the
+    /// aggregates lasts as long as the transaction: a save without one is refused
+    /// (<see cref="SaveAggregates.LockAsync"/>).
     /// </summary>
     private static readonly TransactionSettings OneTransaction = new() { TransactionType = TransactionType.DbTransaction };
 

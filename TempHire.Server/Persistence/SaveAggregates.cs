@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Transactions;
 using Breeze.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -108,8 +109,19 @@ internal sealed class SaveAggregates
     /// the validation read.  Saves of unrelated resources then deadlocked often when measured.
     /// </para>
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// There is no transaction.  Each lock would be gone as soon as it was taken, with nothing to show
+    /// that it protects nothing.
+    /// </exception>
     public async Task LockAsync(DbContext context, CancellationToken cancellationToken)
     {
+        if (context.Database.CurrentTransaction is null && Transaction.Current is null)
+        {
+            throw new InvalidOperationException(
+                "A save must run in a transaction, which holds the lock on its aggregates until everything is written: "
+                + $"use {nameof(TransactionType)}.{nameof(TransactionType.DbTransaction)}.");
+        }
+
         // One at a time, in the order of Roots: otherwise two saves that each move a child between the
         // same two roots could each hold the one the other waits for.  A root this save adds isn't in
         // the database yet, so no one else can be saving it.

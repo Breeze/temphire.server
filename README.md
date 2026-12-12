@@ -1060,7 +1060,8 @@ A concurrency check covers the rows in the save, and validation covers the rules
 outside it, as in the example above.  Neither is enough for two saves that run at exactly the same
 moment, since both could read the database before either writes.  So saves of the same aggregate,
 here a staffing resource with its children, take turns: each locks the root before it validates and
-holds it until it commits (`SaveAggregates.LockAsync`).  The second then validates against what the
+holds it until it commits (`SaveAggregates.LockAsync`, which refuses a save that doesn't run in a
+transaction, since nothing would hold the lock).  The second then validates against what the
 first wrote.  Saves of different resources don't wait for each other.  This covers every rule,
 because each one is about a single resource and its children; a rule that compares resources with
 each other would need more.

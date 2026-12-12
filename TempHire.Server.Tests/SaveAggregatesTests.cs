@@ -72,9 +72,24 @@ public sealed class SaveAggregatesTests : IDisposable
     [Fact]
     public async Task LockingChangesNothing()
     {
-        await Of((_contact, EntityState.Modified)).LockAsync(_db, default);
+        using (var transaction = _db.Database.BeginTransaction())
+        {
+            await Of((_contact, EntityState.Modified)).LockAsync(_db, default);
+            transaction.Commit();
+        }
 
         Assert.Equal(0, _db.Customers.AsNoTracking().Single(c => c.Id == _customer.Id).RowVersion);
+    }
+
+    /// <summary>Without one, each lock would be gone as soon as it was taken.</summary>
+    [Fact]
+    public async Task LockingWithoutATransactionIsRefused()
+    {
+        var aggregates = Of((_contact, EntityState.Modified));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => aggregates.LockAsync(_db, default));
+
+        Assert.Contains("must run in a transaction", error.Message);
     }
 
     [Fact]
