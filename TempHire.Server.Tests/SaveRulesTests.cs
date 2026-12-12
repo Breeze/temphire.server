@@ -383,6 +383,44 @@ public sealed class SaveRulesTests : IDisposable
             .Add(SaveFixture.Rate(other.Id, 110m)).Build());
     }
 
+    // The same kind of rule for skills (SKILLS_DIFFERENT, in the "skills" group), which are free text.
+    [Theory]
+    [InlineData("SQL")]
+    [InlineData("sql")]
+    [InlineData(" Sql ")]
+    public async Task ASkillAStoredOneAlreadyNamesIsRefused(string description)
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+        _db.Store(SaveFixture.Skill(resource.Id, "SQL"));
+        var skill = SaveFixture.Skill(resource.Id, description);
+
+        var errors = await Assert.ThrowsAsync<EntityErrorsException>(() => _db.SaveAsync(new SaveBundle().Add(skill).Build()));
+
+        var error = Assert.Single(errors.EntityErrors);
+        Assert.Equal(
+            ("SKILLS_DIFFERENT", typeof(StaffingResource).FullName, "A staffing resource must have each skill only once", resource.Id),
+            (error.ErrorName, error.EntityTypeName, error.ErrorMessage, Assert.Single(error.KeyValues.Cast<Guid>())));
+        Assert.Null(_db.Load<Skill>(skill.Id));
+
+        // Another skill is fine, and so is the same skill on another resource.
+        var (other, _, _) = _db.StoreValidResource();
+        await _db.SaveAsync(new SaveBundle()
+            .Add(SaveFixture.Skill(resource.Id, "SQL Server"))
+            .Add(SaveFixture.Skill(other.Id, description)).Build());
+    }
+
+    [Fact]
+    public async Task TwoSkillsWithoutADescriptionAreOnlyMissingIt()
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+
+        var errors = await Assert.ThrowsAsync<EntityErrorsException>(() => _db.SaveAsync(new SaveBundle()
+            .Add(SaveFixture.Skill(resource.Id, null)).Add(SaveFixture.Skill(resource.Id, null)).Build()));
+
+        Assert.Equal(2, errors.EntityErrors.Count);
+        Assert.All(errors.EntityErrors, error => Assert.Equal("Description", error.PropertyName));
+    }
+
     [Fact]
     public async Task TwoNewAddressesOfOneTypeAreOneError()
     {

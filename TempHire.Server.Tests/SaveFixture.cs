@@ -86,10 +86,10 @@ public sealed class SaveFixture : IDisposable
         return db;
     }
 
-    /// <summary>Saves a bundle as an editor would.</summary>
-    public async Task<SaveResult> SaveAsync(JObject bundle)
+    /// <summary>Saves a bundle as an editor would, optionally with interceptors that watch the save.</summary>
+    public async Task<SaveResult> SaveAsync(JObject bundle, params IInterceptor[] interceptors)
     {
-        using var db = NewContext();
+        using var db = NewContext(interceptors);
         using var scope = _services.CreateScope();
         var editor = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.Name, "anna@harbor.test"), new Claim(ClaimTypes.Role, TempHireRoles.Editor)], "test"));
@@ -159,6 +159,9 @@ public sealed class SaveFixture : IDisposable
     /// <summary>A rate of a resource's, of the Hourly type unless <paramref name="typeId"/> says otherwise.</summary>
     public static Rate Rate(Guid resourceId, decimal amount, Guid? typeId = null) =>
         new() { Id = Guid.NewGuid(), StaffingResourceId = resourceId, RateTypeId = typeId ?? RateTypeId, Amount = amount, TenantId = Tenant };
+
+    public static Skill Skill(Guid resourceId, string description) =>
+        new() { Id = Guid.NewGuid(), StaffingResourceId = resourceId, Description = description, TenantId = Tenant };
 
     /// <summary>A resource with an address and a phone number, stored: one that passes every rule.</summary>
     public (StaffingResource Resource, Address Address, PhoneNumber Phone) StoreValidResource()

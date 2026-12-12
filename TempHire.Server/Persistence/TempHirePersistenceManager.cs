@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Breeze.Persistence;
 using Breeze.Persistence.EFCore;
+using Microsoft.EntityFrameworkCore;
 using ValidationService = IdeaBlade.Validation.ValidationService;
 using Newtonsoft.Json.Linq;
 using TempHire.Model;
@@ -71,7 +72,8 @@ public class TempHirePersistenceManager(
         ?? "Unknown";
 
     /// <summary>
-    /// Breeze's metadata, without multi-tenancy.  The tenant is the server's business: the client
+    /// Breeze's metadata, without multi-tenancy and without columns only the database uses (shadow
+    /// properties, such as the key of the unique index on skills).  The tenant is the server's business: the client
     /// never reads or writes a tenant id (it is also <c>[JsonIgnore]</c>), so the <c>TenantId</c>
     /// columns and the <c>Tenant</c> type are left out.  Left in, the client would generate them
     /// into its entity classes and require a value for every new entity.
@@ -92,6 +94,19 @@ public class TempHirePersistenceManager(
             foreach (var tenantType in types.Where(t => (string)t["shortName"] == nameof(Tenant)).ToList())
             {
                 tenantType.Remove();
+            }
+
+            foreach (var entityType in Context.Model.GetEntityTypes())
+            {
+                var shadow = entityType.GetProperties().Where(p => p.IsShadowProperty()).Select(p => p.Name).ToHashSet();
+                foreach (var property in types
+                             .Where(t => (string)t["shortName"] == entityType.ClrType.Name)
+                             .SelectMany(t => t["dataProperties"])
+                             .Where(p => shadow.Contains((string)p["nameOnServer"]))
+                             .ToList())
+                {
+                    property.Remove();
+                }
             }
 
             foreach (var properties in types.Select(t => t["dataProperties"]).OfType<JArray>())
@@ -319,6 +334,27 @@ public class TempHirePersistenceManager(
         {
             throw new EntityErrorsException(
                 string.Join("\n", errors.Select(e => e.ErrorMessage).Distinct()), errors);
+        }
+    }
+
+    /// <summary>
+    /// Writes the save.  If the database refuses it - one of the constraints that mirror the rules
+    /// (<c>TempHireDbContext.OnModelCreating</c>) - another save got in between this one's validation
+    /// and its writing.  Its changes can be read now, so validating again finds the rule that is
+    /// broken, and the user gets that rule's message on the entity it is about instead of the
+    /// database's.  If no rule is broken, the database's error stands.
+    /// </summary>
+    protected override async Task SaveChangesCoreAsync(SaveWorkState saveWorkState, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await base.SaveChangesCoreAsync(saveWorkState, cancellationToken);
+        }
+        // Breeze wraps the DbUpdateException; a concurrency conflict is an EntityErrorsException already.
+        catch (Exception e) when (e is not EntityErrorsException && (e as DbUpdateException ?? e.InnerException) is DbUpdateException)
+        {
+            await ValidateSaveAsync(saveWorkState.SaveMap, cancellationToken);
+            throw;
         }
     }
 
