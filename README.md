@@ -272,8 +272,10 @@ client ──POST /api/agent/chat──► AgentController ──► QuinnAgent 
  (pane)  (access token)                                 │                  │ tool calls
                                                         └── MCP client ────┴──► /mcp (MCP server)
                                                           (user's token)          StaffingTools ──► EF Core
+                                                                                  editors only:
+                                                                                  StaffingResourceChoiceTools,
                                                                                   AddressUpdateTools,
-                                                                                  PhoneNumberUpdateTools (editors)
+                                                                                  PhoneNumberUpdateTools
 ```
 
 - **The client** only shows the conversation.  It sends the conversation so far to
@@ -294,8 +296,8 @@ client ──POST /api/agent/chat──► AgentController ──► QuinnAgent 
   skill or location, one person's details, skills, rate statistics, counts by location, and work
   history.  They query with **EF Core LINQ, not SQL**, through the same `TempHireDbContext` as
   Breeze, so the tenant filter applies to them as to everything else.  The tools in
-  `AddressUpdateTools` and `PhoneNumberUpdateTools` let an editor change an existing address or
-  phone number, and nothing else; see
+  `AddressUpdateTools` and `PhoneNumberUpdateTools`, after `StaffingResourceChoiceTools` has settled
+  whose, let an editor change an existing address or phone number, and nothing else; see
   [Changing an address through Quinn](#changing-an-address-through-quinn) and
   [Changing a phone number through Quinn](#changing-a-phone-number-through-quinn).
 - **The agent calls the MCP server as the user.**  `QuinnAgent` connects to `/mcp` over HTTP with
@@ -802,7 +804,7 @@ client app ──(1) redirect──► /connect/authorize ──(2)──► /ac
      ▲                               │
      └──(3) /auth/callback?code=... ◄┘
      └──(4) POST /connect/token (code + PKCE verifier) ──► access token (30 min) + refresh token
-     └──(5) Authorization: Bearer <access token> ──► /api/model, /api/lookups, /api/resourcemgt, /api/agent, /mcp (via Quinn)
+     └──(5) Authorization: Bearer <access token> ──► /api/... (every endpoint), /mcp (via Quinn)
 ```
 
 - **Signing in.**  The client sends the browser to `connect/authorize`, which sends it on to the
