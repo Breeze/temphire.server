@@ -85,7 +85,7 @@ include the nine people the original sample shipped with.  See
 [The database schema](#the-database-schema) for why migrating on startup is fine here but not in
 production.
 
-`TempHire.sln` holds the three projects, for Visual Studio or Rider.
+`TempHire.slnx` holds the three projects, for Visual Studio or Rider.
 
 ### Sample users
 
@@ -1210,7 +1210,7 @@ provider, delete them and add a new initial migration (see [The database schema]
 
 ```
 temphire.server/
-├── TempHire.sln
+├── TempHire.slnx
 ├── docs/                      # architecture diagrams: TempHire's C4 model, Quinn's architecture
 ├── dotnet-tools.json          # dotnet-ef
 ├── Set-ClaudeApiKey.ps1       # stores the Claude API key in user secrets
