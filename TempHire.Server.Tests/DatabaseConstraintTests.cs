@@ -8,8 +8,9 @@ using Xunit;
 namespace TempHire.Server.Tests;
 
 /// <summary>
-/// The database's constraints that mirror validation rules: the last resort when two saves run at
-/// the same moment, and each is valid against what it read.
+/// The database's constraints that mirror validation rules: the last resort when something else
+/// writes between a save's validation and its writing.  Other saves wait their turn
+/// (<see cref="ResourceLockTests"/>); a script or another program doesn't.
 /// </summary>
 public sealed class DatabaseConstraintTests : IDisposable
 {
@@ -18,8 +19,9 @@ public sealed class DatabaseConstraintTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     /// <summary>
-    /// Runs another user's save after this one is validated and before it is written.  The tests have
-    /// only one connection, so it is part of this save's transaction, and is rolled back with it.
+    /// Writes something else, without taking the lock on the resource, after this save is validated
+    /// and before it is written.  The tests have only one connection, so it is part of this save's
+    /// transaction, and is rolled back with it.
     /// </summary>
     private sealed class JustBeforeWriting(Action otherSave) : SaveChangesInterceptor
     {
@@ -44,7 +46,7 @@ public sealed class DatabaseConstraintTests : IDisposable
 
     [Theory]
     [MemberData(nameof(OnePerResource))]
-    public async Task OfTwoSavesAtTheSameMomentTheSecondIsRefusedWithTheRulesMessage(string rule)
+    public async Task ASaveTheDatabaseRefusesGetsTheRulesMessage(string rule)
     {
         var (resource, _, _) = _db.StoreValidResource();
         var theirs = NewEntity(rule, resource.Id, first: true);

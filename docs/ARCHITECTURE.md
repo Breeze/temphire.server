@@ -150,7 +150,7 @@ C4Component
     Component(quinn, "Quinn", "AgentController, QuinnAgent, MCP server at /mcp", "The AI assistant and its tools")
     Component(validation, "Validation", "IdeaBlade.Validation, ValidationController", "Rules from validation.metadata.json and data annotations; served to the clients")
     Component(dbctx, "Tenant-filtered data access", "TempHireDbContext, HttpCurrentTenant", "Global query filter on TenantId; stamps new rows; refuses writes to another tenant's rows")
-    Component(save, "Save interceptor", "TempHirePersistenceManager, SaveValidationStore, PhoneNumberFormatter", "Editors only, entity types, audit columns, row version; validates the database as it will be after the save; writes phone numbers as (206) 555-1234")
+    Component(save, "Save interceptor", "TempHirePersistenceManager, SaveAggregates, SaveValidationStore, PhoneNumberFormatter", "Editors only, entity types, audit columns, row version; validates the database as it will be after the save; writes phone numbers as (206) 555-1234")
   }
 
   Boundary(data, "Business data") {

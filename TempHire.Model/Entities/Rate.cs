@@ -4,7 +4,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace TempHire.Model;
 
 /// <summary>Ported from <c>DomainModel/Rate.cs</c>.</summary>
-public class Rate : AuditEntityBase, IHasRoot
+public class Rate : AuditEntityBase, IHasRoot<StaffingResource>
 {
     [Key]
     [DatabaseGenerated(DatabaseGeneratedOption.None)]
@@ -22,5 +22,5 @@ public class Rate : AuditEntityBase, IHasRoot
     public StaffingResource StaffingResource { get; set; }
 
     [NotMapped]
-    public object Root => StaffingResource;
+    public StaffingResource Root => StaffingResource;
 }

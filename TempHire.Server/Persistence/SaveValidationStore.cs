@@ -1,9 +1,7 @@
-using System.Linq.Expressions;
 using System.Reflection;
 using Breeze.Persistence;
 using IdeaBlade.Validation;
 using Microsoft.EntityFrameworkCore;
-using TempHire.Model;
 
 using EntityState = Breeze.Persistence.EntityState;
 
@@ -15,49 +13,45 @@ namespace TempHire.Server.Persistence;
 /// <para>
 /// A Breeze save bundle holds only what the client changed.  A rule such as "a staffing resource has
 /// at least one address" (<c>store('Address').some(...)</c> in the validation metadata) needs the
-/// resource's other addresses too, the ones already stored.  So:
+/// resource's other addresses too, the ones already stored.  So, for the aggregates the save concerns
+/// (<see cref="SaveAggregates"/>), whatever their types:
 /// </para>
 /// <list type="bullet">
 ///   <item>
 ///     <see cref="Entities"/>, the entities to validate, are those the save adds or modifies, plus
-///     the stored staffing resources whose children it changes.  Deleting a resource's last address
-///     breaks a rule of the resource, even when the resource itself is not in the save.
+///     the stored roots whose children it changes.  Deleting a resource's last address breaks a
+///     rule of the resource, even when the resource itself is not in the save.
 ///   </item>
 ///   <item>
-///     <see cref="GetEntities"/>, behind <c>store(type)</c>, returns the stored rows of a resource's
-///     children for the resources concerned, with the save's deletions taken out and its additions
-///     and changes put in.
+///     <see cref="GetEntities"/>, behind <c>store(type)</c>, returns the stored roots and children of
+///     those aggregates, with the save's deletions taken out and its additions and changes put in.
 ///   </item>
 /// </list>
 /// <para>
 /// Everything is read from the database up front, asynchronously, by <see cref="CreateAsync"/>:
 /// the rules call <c>store(type)</c> while they evaluate, which can't wait for a query.  Rows are
 /// read with <c>AsNoTracking</c>: Breeze attaches the save's entities to the same
-/// <c>DbContext</c>, so nothing read here may be tracked.  Entities a resource is being deleted
-/// with are left out; a resource on its way out need not keep an address.
+/// <c>DbContext</c>, so nothing read here may be tracked.  The children of a root that is being
+/// deleted are left out; a resource on its way out need not keep an address.
 /// </para>
 /// </summary>
 internal sealed class SaveValidationStore : IValidationEntityStore, IValidationEntityTypeLookup
 {
-    private const string ResourceIdProperty = nameof(Address.StaffingResourceId);
+    private static readonly MethodInfo StoredMethod =
+        typeof(SaveValidationStore).GetMethod(nameof(StoredAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
 
-    private static readonly MethodInfo StoredChildrenMethod =
-        typeof(SaveValidationStore).GetMethod(nameof(StoredChildrenAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
-
-    private readonly TempHireDbContext _context;
-    private readonly List<EntityInfo> _pending;
+    private readonly DbContext _context;
     private readonly HashSet<object> _pendingKeys;
     private readonly Dictionary<Type, List<object>> _storedChildren;
     private readonly Dictionary<string, List<object>> _byType = [];
 
     private SaveValidationStore(
-        TempHireDbContext context,
+        DbContext context,
         List<EntityInfo> pending,
         List<object> entities,
         Dictionary<Type, List<object>> storedChildren)
     {
         _context = context;
-        _pending = pending;
         _pendingKeys = [.. pending.Select(info => KeyOf(context, info.Entity))];
         _storedChildren = storedChildren;
         Entities = entities;
@@ -65,50 +59,34 @@ internal sealed class SaveValidationStore : IValidationEntityStore, IValidationE
 
     /// <summary>Reads what the rules may need for this save from the database.</summary>
     public static async Task<SaveValidationStore> CreateAsync(
-        TempHireDbContext context, Dictionary<Type, List<EntityInfo>> saveMap, CancellationToken cancellationToken)
+        DbContext context, Dictionary<Type, List<EntityInfo>> saveMap, SaveAggregates aggregates, CancellationToken cancellationToken)
     {
         var pending = saveMap.SelectMany(kv => kv.Value).ToList();
-
-        var deletedResources = pending
-            .Where(info => info.EntityState == EntityState.Deleted && info.Entity is StaffingResource)
-            .Select(info => ((StaffingResource)info.Entity).Id)
-            .ToHashSet();
-
-        // The resources concerned: those in the save, and those a changed child belongs to now or
-        // belonged to before (a child moved to another resource leaves its old one).
-        var resourceIds = pending
-            .SelectMany(info => info.Entity switch
-            {
-                StaffingResource resource => [resource.Id],
-                IHasRoot => new[] { ResourceIdOf(info.Entity), OriginalResourceId(info) }.OfType<Guid>(),
-                _ => [],
-            })
-            .Where(id => !deletedResources.Contains(id))
-            .Distinct()
-            .ToList();
-
         var live = pending.Where(info => info.EntityState != EntityState.Deleted).Select(info => info.Entity).ToList();
-        var savedResources = live.OfType<StaffingResource>().Select(r => r.Id).ToHashSet();
-        var storedResourceIds = resourceIds.Where(id => !savedResources.Contains(id)).ToList();
-        var storedResources = storedResourceIds.Count == 0
-            ? []
-            : await context.StaffingResources.AsNoTracking()
-                .Where(r => storedResourceIds.Contains(r.Id))
-                .ToListAsync(cancellationToken);
 
-        // The stored children of the resources concerned, of every child type a rule might read.
+        var storedRoots = new List<object>();
         var storedChildren = new Dictionary<Type, List<object>>();
-        if (resourceIds.Count > 0)
+        foreach (var roots in aggregates.Roots.Where(root => root.State != EntityState.Deleted).GroupBy(root => root.Type))
         {
-            foreach (var childType in context.Model.GetEntityTypes().Select(t => t.ClrType).Where(typeof(IHasRoot).IsAssignableFrom))
+            // The roots that aren't in the save themselves.
+            var onlyChildrenSaved = roots.Where(root => root.State is null).Select(root => root.Id).ToList();
+            if (onlyChildrenSaved.Count > 0)
             {
-                var query = (Task<List<object>>)StoredChildrenMethod.MakeGenericMethod(childType)
-                    .Invoke(null, [context, resourceIds, cancellationToken])!;
-                storedChildren[childType] = await query;
+                storedRoots.AddRange(await ReadAsync(roots.Key, "Id", onlyChildrenSaved));
+            }
+
+            // All their children, of every type a rule might read.
+            var ids = roots.Select(root => root.Id).ToList();
+            foreach (var childType in context.Model.GetEntityTypes().Where(t => SaveAggregates.RootTypeOf(t.ClrType) == roots.Key))
+            {
+                storedChildren[childType.ClrType] = await ReadAsync(childType.ClrType, SaveAggregates.RootIdProperty(childType), ids);
             }
         }
 
-        return new SaveValidationStore(context, pending, [.. live, .. storedResources], storedChildren);
+        return new SaveValidationStore(context, pending, [.. live, .. storedRoots], storedChildren);
+
+        Task<List<object>> ReadAsync(Type type, string property, List<Guid> ids) =>
+            (Task<List<object>>)StoredMethod.MakeGenericMethod(type).Invoke(null, [context, property, ids, cancellationToken])!;
     }
 
     /// <summary>The entities to validate.</summary>
@@ -122,13 +100,11 @@ internal sealed class SaveValidationStore : IValidationEntityStore, IValidationE
             var clrType = _context.Model.GetEntityTypes().FirstOrDefault(t => t.ClrType.Name == entityType)?.ClrType;
             var stored = clrType is not null && _storedChildren.TryGetValue(clrType, out var rows) ? rows : [];
 
+            // The stored children the save doesn't touch, and everything that is validated: what the
+            // save adds and changes, and the stored roots.
             entities = [.. stored
                 .Where(entity => !_pendingKeys.Contains(KeyOf(_context, entity)))
-                .Concat(_pending
-                    .Where(info => info.EntityState != EntityState.Deleted && info.Entity.GetType().Name == entityType)
-                    .Select(info => info.Entity))
-                .Concat(clrType == typeof(StaffingResource) ? Entities.OfType<StaffingResource>() : [])
-                .Distinct()];
+                .Concat(Entities.Where(entity => entity.GetType().Name == entityType))];
 
             _byType[entityType] = entities;
         }
@@ -136,36 +112,19 @@ internal sealed class SaveValidationStore : IValidationEntityStore, IValidationE
         return entities;
     }
 
-    /// <summary>The stored rows of a resource's child type that belong to the given resources.</summary>
-    private static async Task<List<object>> StoredChildrenAsync<T>(
-        TempHireDbContext context, List<Guid> resourceIds, CancellationToken cancellationToken) where T : class
+    /// <summary>The stored rows of a type whose <paramref name="property"/> is one of the given ids.</summary>
+    private static async Task<List<object>> StoredAsync<T>(
+        DbContext context, string property, List<Guid> ids, CancellationToken cancellationToken) where T : class
     {
-        var row = Expression.Parameter(typeof(T), "row");
-        var belongs = Expression.Lambda<Func<T, bool>>(
-            Expression.Call(
-                typeof(Enumerable), nameof(Enumerable.Contains), [typeof(Guid)],
-                Expression.Constant(resourceIds),
-                Expression.Call(typeof(EF), nameof(EF.Property), [typeof(Guid)], row, Expression.Constant(ResourceIdProperty))),
-            row);
-
-        var rows = await context.Set<T>().AsNoTracking().Where(belongs).ToListAsync(cancellationToken);
+        var rows = await context.Set<T>().AsNoTracking()
+            .Where(row => ids.Contains(EF.Property<Guid>(row, property)))
+            .ToListAsync(cancellationToken);
         return [.. rows.Cast<object>()];
     }
 
-    private static object KeyOf(TempHireDbContext context, object entity)
+    private static object KeyOf(DbContext context, object entity)
     {
         var key = context.Model.FindEntityType(entity.GetType())?.FindPrimaryKey()?.Properties.Single().PropertyInfo;
         return (entity.GetType(), key?.GetValue(entity));
     }
-
-    private static Guid? ResourceIdOf(object entity) =>
-        entity.GetType().GetProperty(ResourceIdProperty)?.GetValue(entity) as Guid?;
-
-    /// <summary>The resource a modified child belonged to before this save, if it was moved.</summary>
-    private static Guid? OriginalResourceId(EntityInfo info) =>
-        info.OriginalValuesMap is not null
-        && info.OriginalValuesMap.TryGetValue(ResourceIdProperty, out var value)
-        && Guid.TryParse(value?.ToString(), out var id)
-            ? id
-            : null;
 }

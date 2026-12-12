@@ -219,7 +219,9 @@ public class TempHirePersistenceManager(
     /// Has Breeze start a transaction before the save is validated, and commit it once everything is
     /// written.  Breeze's default is none, which leaves it to EF Core to write all or nothing.  But
     /// rows that trade values, such as two addresses that swap types, are written in two steps, which
-    /// must succeed or fail together (<c>TempHire.Model/UniqueValueSwaps.cs</c>).
+    /// must succeed or fail together (<c>TempHire.Model/UniqueValueSwaps.cs</c>).  And the lock on the
+    /// aggregates lasts as long as the transaction: a save without one is refused
+    /// (<see cref="SaveAggregates.LockAsync"/>).
     /// </summary>
     private static readonly TransactionSettings OneTransaction = new() { TransactionType = TransactionType.DbTransaction };
 
@@ -237,7 +239,11 @@ public class TempHirePersistenceManager(
         _bundleRead = true;
         EnsureMaySave();
         StampAuditColumns(saveMap);
-        await ValidateSaveAsync(saveMap, cancellationToken);
+
+        // Validated once no other save can change the same aggregates any more: see LockAsync.
+        var aggregates = SaveAggregates.Of(saveMap, Context.Model);
+        await aggregates.LockAsync(Context, cancellationToken);
+        await ValidateSaveAsync(saveMap, aggregates, cancellationToken);
         FormatPhoneNumbers(saveMap);
 
         return await base.BeforeSaveEntitiesAsync(saveMap, cancellationToken);
@@ -338,9 +344,10 @@ public class TempHirePersistenceManager(
     /// (<see cref="SaveValidationStore"/>), so "a resource keeps an address" also catches a save
     /// that deletes a resource's last address on its own.  Asynchronous rules run too.
     /// </summary>
-    private async Task ValidateSaveAsync(Dictionary<Type, List<EntityInfo>> saveMap, CancellationToken cancellationToken)
+    private async Task ValidateSaveAsync(
+        Dictionary<Type, List<EntityInfo>> saveMap, SaveAggregates aggregates, CancellationToken cancellationToken)
     {
-        var errors = await ValidationErrorsAsync(saveMap, cancellationToken);
+        var errors = await ValidationErrorsAsync(saveMap, aggregates, cancellationToken);
 
         if (errors.Count > 0)
         {
@@ -351,8 +358,9 @@ public class TempHirePersistenceManager(
 
     /// <summary>
     /// Writes the save.  If the database refuses it - one of the constraints that mirror the rules
-    /// (<c>TempHireDbContext.OnModelCreating</c>) - another save got in between this one's validation
-    /// and its writing.  Its changes can be read now, so validating again finds the rule that is
+    /// (<c>TempHireDbContext.OnModelCreating</c>) - something else wrote between this one's validation
+    /// and its writing.  Not another save through here, which waits its turn
+    /// (<see cref="SaveAggregates.LockAsync"/>), but a script or another program might.  Its changes can be read now, so validating again finds the rule that is
     /// broken, and the user gets that rule's message on the entity it is about instead of the
     /// database's.  If no rule is broken, the database's error stands.
     /// </summary>
@@ -365,7 +373,7 @@ public class TempHirePersistenceManager(
         // Breeze wraps the DbUpdateException; a concurrency conflict is an EntityErrorsException already.
         catch (Exception e) when (e is not EntityErrorsException && (e as DbUpdateException ?? e.InnerException) is DbUpdateException)
         {
-            await ValidateSaveAsync(saveWorkState.SaveMap, cancellationToken);
+            await ValidateSaveAsync(saveWorkState.SaveMap, SaveAggregates.Of(saveWorkState.SaveMap, Context.Model), cancellationToken);
             throw;
         }
     }
@@ -380,13 +388,13 @@ public class TempHirePersistenceManager(
     public Task<IReadOnlyList<EntityError>> ValidateAsync(object entity, EntityState state, CancellationToken cancellationToken)
     {
         var saveMap = new Dictionary<Type, List<EntityInfo>> { [entity.GetType()] = [CreateEntityInfo(entity, state)] };
-        return ValidationErrorsAsync(saveMap, cancellationToken);
+        return ValidationErrorsAsync(saveMap, SaveAggregates.Of(saveMap, Context.Model), cancellationToken);
     }
 
     private async Task<IReadOnlyList<EntityError>> ValidationErrorsAsync(
-        Dictionary<Type, List<EntityInfo>> saveMap, CancellationToken cancellationToken)
+        Dictionary<Type, List<EntityInfo>> saveMap, SaveAggregates aggregates, CancellationToken cancellationToken)
     {
-        var store = await SaveValidationStore.CreateAsync(Context, saveMap, cancellationToken);
+        var store = await SaveValidationStore.CreateAsync(Context, saveMap, aggregates, cancellationToken);
         return [.. (await _validation.ValidateEntitiesAsync(store, cancellationToken: cancellationToken)).SelectMany(ToEntityErrors)];
     }
 

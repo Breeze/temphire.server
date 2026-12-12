@@ -66,10 +66,16 @@ public interface ITenantOwned
 }
 
 /// <summary>
-/// Marks a child entity that belongs to an aggregate root.  Used by the client to decide which
-/// unit of work an entity belongs to.  Ported verbatim from the WPF model.
+/// Marks a child entity that belongs to the aggregate <typeparamref name="TRoot"/> is the root of.
+/// Every child the client can save implements it.  A save locks the aggregates it concerns and
+/// validates them as a whole, and this is how it knows them
+/// (TempHire.Server/Persistence/SaveAggregates.cs).  The child needs one foreign key to the root.
+/// <para>
+/// The WPF model's <c>IHasRoot</c>, whose <c>Root</c> was an <c>object</c>, with the root's type added.
+/// </para>
 /// </summary>
-public interface IHasRoot
+public interface IHasRoot<TRoot> where TRoot : AuditEntityBase
 {
-    object Root { get; }
+    /// <summary>The root, if it is loaded; null otherwise.</summary>
+    TRoot Root { get; }
 }
