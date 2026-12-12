@@ -423,10 +423,9 @@ An **editor** can also ask Quinn to change an existing phone number of a staffin
 (*Change Ann Lee's mobile number to 253.555.0147*), in three steps like the address's, with the
 same checks (`PhoneNumberUpdateTools`; what the two share is in `Mcp/EditingTools.cs`).  The
 person comes first here too, with `choose_staffing_resource`, before Quinn asks for the new
-number.  After that the order differs: the new number comes before the choice of phone number.  A
-phone number needs no address service, and one the rules refuse is no change at all, so the user
-isn't asked which phone number to change until the new one is valid.  (An address is completed
-after it is chosen, since the address service may need the user to pick a match.)
+number.  After that the order is the address's as well: the new number is checked before the choice
+of phone number.  One the rules refuse is no change at all, so the user isn't asked which phone
+number to change until the new one is valid.
 
 1. **The new number, checked and formatted.**  `format_phone_number` checks the number against the
    phone number's rules in the validation metadata (`PHONE_NUMBER_FORMAT`, the rules the clients
