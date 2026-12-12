@@ -224,9 +224,9 @@ public class TempHireDbContext(
     {
         EnforceTenant();
 
-        // Two addresses that swap types, for example, need more than the plain save.
-        return await UniqueValueSwaps.SaveAsync(
-            this, () => base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken), cancellationToken);
+        // Two addresses that swap types, for example, need a step before the save.
+        await UniqueValueSwaps.SetAsideAsync(this, cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 
     /// <summary>

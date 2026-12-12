@@ -17,7 +17,10 @@ public sealed class DatabaseConstraintTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    /// <summary>Runs another user's save after this one is validated and before it is written.</summary>
+    /// <summary>
+    /// Runs another user's save after this one is validated and before it is written.  The tests have
+    /// only one connection, so it is part of this save's transaction, and is rolled back with it.
+    /// </summary>
     private sealed class JustBeforeWriting(Action otherSave) : SaveChangesInterceptor
     {
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
@@ -53,7 +56,6 @@ public sealed class DatabaseConstraintTests : IDisposable
         var error = Assert.Single(errors.EntityErrors);
         Assert.Equal((rule, resource.Id), (error.ErrorName, Assert.Single(error.KeyValues.Cast<Guid>())));
         using var db = _db.NewContext();
-        Assert.NotNull(await db.FindAsync(theirs.GetType(), IdOf(theirs)));
         Assert.Null(await db.FindAsync(mine.GetType(), IdOf(mine)));
     }
 
@@ -151,6 +153,24 @@ public sealed class DatabaseConstraintTests : IDisposable
         // Nothing is written: the row that was set aside is back as it was.
         Assert.Equal(("SQL", 1), (_db.Load<Skill>(first.Id).Description, _db.Load<Skill>(first.Id).RowVersion));
         Assert.Equal("Java", _db.Load<Skill>(second.Id).Description);
+    }
+
+    [Fact]
+    public async Task TradingValuesNeedsATransaction()
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+        var (first, second) = (SaveFixture.Skill(resource.Id, "SQL"), SaveFixture.Skill(resource.Id, "C#"));
+        _db.Store(first, second);
+
+        // Saved through the context itself, not through Breeze, which starts a transaction.
+        using var db = _db.NewContext();
+        var skills = await db.Skills.Where(s => s.StaffingResourceId == resource.Id).ToListAsync();
+        (skills[0].Description, skills[1].Description) = (skills[1].Description, skills[0].Description);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+
+        // Neither row was set aside.
+        Assert.Equal(("SQL", 1), (_db.Load<Skill>(first.Id).Description, _db.Load<Skill>(first.Id).RowVersion));
+        Assert.Equal(("C#", 1), (_db.Load<Skill>(second.Id).Description, _db.Load<Skill>(second.Id).RowVersion));
     }
 
     [Fact]

@@ -26,7 +26,7 @@ namespace TempHire.Model;
 /// UPDATE B: Work -> Home, RowVersion -2 -> 2    -- back in the index, as the only Home address
 /// </code>
 /// <para>
-/// All of it is one transaction, so no one else sees a row that is set aside, and a save that fails
+/// All of it is one transaction, Breeze's, so no one else sees a row that is set aside, and a save that fails
 /// leaves none behind.  Real duplicates are still refused, when the second row is back in the index.
 /// </para>
 /// <para>
@@ -40,21 +40,28 @@ internal static class UniqueValueSwaps
     public const string IndexFilter = "[RowVersion] >= 0";
 
     /// <summary>
-    /// Runs <paramref name="saveChanges"/>, the context's own save, after setting aside the rows
-    /// that may trade values.  Most saves have none, and are just run.
+    /// Sets aside the rows that may trade values in the save that follows.  Most saves have none, and
+    /// then this does nothing.
     /// </summary>
-    public static async Task<int> SaveAsync(DbContext context, Func<Task<int>> saveChanges, CancellationToken cancellationToken)
+    /// <exception cref="InvalidOperationException">There are such rows, but no transaction.</exception>
+    public static async Task SetAsideAsync(DbContext context, CancellationToken cancellationToken)
     {
         // Step 1: find the rows that may trade values.
         var rows = FindRows(context.ChangeTracker);
         if (rows.Count == 0)
         {
-            return await saveChanges();
+            return;
         }
 
-        // Step 2: start a transaction around steps 3 and 4.  If either fails, the rows go back to
-        // how they were: disposing a transaction that wasn't committed rolls it back.
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        // Step 2: make sure there is a transaction.  Breeze starts one around every save
+        // (TempHirePersistenceManager.SaveChangesAsync) and rolls it back if the save fails, so the
+        // rows go back to how they were.  Without one, a save that fails would leave them set aside
+        // for good: no longer in the index, and with a version no client has loaded.
+        if (context.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "Rows that may trade the values of a unique index must be saved in a transaction: start one before SaveChangesAsync.");
+        }
 
         // Step 3: set the rows aside, all of them before any is saved.  These UPDATEs run right away
         // and change only RowVersion, to a negative number, which takes the rows out of the index.
@@ -63,14 +70,12 @@ internal static class UniqueValueSwaps
             await SetAsideAsync(context, row, cancellationToken);
         }
 
-        // Step 4: the normal save.  EF Core uses the transaction started above.  Its UPDATE of each
-        // row writes the new values and the new, positive RowVersion together, so the row returns to
-        // the index with its new value, which no row in the index has any more.
-        var count = await saveChanges();
-
-        // Step 5: make it permanent, and visible to others.
-        await transaction.CommitAsync(cancellationToken);
-        return count;
+        // Step 4 is the caller's: the normal save.  EF Core's UPDATE of each row writes the new values
+        // and the new, positive RowVersion together, so the row returns to the index with its new
+        // value, which no row in the index has any more.
+        //
+        // Step 5 is Breeze's: it commits the transaction, which makes the changes permanent, and
+        // visible to others.
     }
 
     /// <summary>

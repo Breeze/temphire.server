@@ -1077,12 +1077,14 @@ clients can't save lookups.
   lower case, without the spaces around it.  Breeze's metadata leaves the column out.
 - **Rows can trade values in one save**, such as two addresses that swap types.  SQL Server checks
   a unique index after each `UPDATE`, so the save first takes such rows out of the index by giving
-  them a negative `RowVersion`, in the same transaction (`TempHire.Model/UniqueValueSwaps.cs`).
+  them a negative `RowVersion` (`TempHire.Model/UniqueValueSwaps.cs`).  Breeze runs every save in
+  one transaction (`TempHirePersistenceManager.SaveChangesAsync`), so one that fails undoes that too.
 
 Some rules have no constraint.  "At least one address", "at least one phone number" and "a job
 doesn't start before the date of birth" involve rows of two tables, which an index or a check
-constraint can't, so two saves at the same moment can still break those; closing that takes a lock
-or a serializable transaction around validating and writing.  Rules that compare a date with today
+constraint can't, so two saves at the same moment can still break those; closing that takes a lock,
+or the serializable isolation level for the transaction around validating and writing, and then
+handling the deadlocks it can cause.  Rules that compare a date with today
 depend on when they are checked, and the formats (ZIP code, phone number) are left to the
 validation.  Those are about a single row, so simultaneous saves can't break them.
 

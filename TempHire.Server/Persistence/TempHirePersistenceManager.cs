@@ -197,19 +197,31 @@ public class TempHirePersistenceManager(
     /// rather than with the deserializer's own exception, which answers 500 as if the server had
     /// failed.  Breeze reads every entity of the bundle before it calls <see cref="BeforeSaveEntity"/>
     /// for any of them, so whatever fails before that is the reading.
+    /// <para>
+    /// Unless the caller chooses otherwise, validating and writing are one transaction
+    /// (<see cref="OneTransaction"/>).
+    /// </para>
     /// </summary>
     public new async Task<SaveResult> SaveChangesAsync(
         JObject saveBundle, TransactionSettings transactionSettings = null, CancellationToken cancellationToken = default)
     {
         try
         {
-            return await base.SaveChangesAsync(saveBundle, transactionSettings, cancellationToken);
+            return await base.SaveChangesAsync(saveBundle, transactionSettings ?? OneTransaction, cancellationToken);
         }
         catch (Exception e) when (!_bundleRead && e is not OperationCanceledException)
         {
             throw new UnreadableSaveBundleException(e);
         }
     }
+
+    /// <summary>
+    /// Has Breeze start a transaction before the save is validated, and commit it once everything is
+    /// written.  Breeze's default is none, which leaves it to EF Core to write all or nothing.  But
+    /// rows that trade values, such as two addresses that swap types, are written in two steps, which
+    /// must succeed or fail together (<c>TempHire.Model/UniqueValueSwaps.cs</c>).
+    /// </summary>
+    private static readonly TransactionSettings OneTransaction = new() { TransactionType = TransactionType.DbTransaction };
 
     /// <summary>Set once Breeze has read the save bundle's entities: see <see cref="SaveChangesAsync"/>.</summary>
     private bool _bundleRead;
