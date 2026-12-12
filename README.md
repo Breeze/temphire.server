@@ -1077,7 +1077,7 @@ clients can't save lookups.
   lower case, without the spaces around it.  Breeze's metadata leaves the column out.
 - **Rows can trade values in one save**, such as two addresses that swap types.  SQL Server checks
   a unique index after each `UPDATE`, so the save first takes such rows out of the index by giving
-  them a negative `RowVersion`, in the same transaction (`SetAsideRowsTradingValuesAsync`).
+  them a negative `RowVersion`, in the same transaction (`TempHire.Model/UniqueValueSwaps.cs`).
 
 Some rules have no constraint.  "At least one address", "at least one phone number" and "a job
 doesn't start before the date of birth" involve rows of two tables, which an index or a check
@@ -1259,7 +1259,8 @@ temphire.server/
 │   ├── Projections/           # ← DomainModel/Projections/
 │   ├── SampleData/            # ← DomainServices/SampleData/, plus generated people
 │   ├── DatabaseSetup.cs       # migrates and seeds on startup
-│   └── TempHireDbContext.cs   # the staffing data, tenant filters
+│   ├── TempHireDbContext.cs   # the staffing data, tenant filters
+│   └── UniqueValueSwaps.cs    # lets rows trade unique values in one save
 ├── TempHire.Server/
 │   ├── Controllers/
 │   │   ├── ModelController.cs    # the Breeze metadata
