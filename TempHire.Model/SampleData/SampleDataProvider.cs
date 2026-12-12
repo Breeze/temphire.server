@@ -456,7 +456,7 @@ public partial class SampleDataProvider
         context.Add(NewRate(r.Id, rateTypes[0], 50));
         context.Add(NewRate(r.Id, rateTypes[1], 300));
         context.Add(NewRate(r.Id, rateTypes[2], 1500));
-        context.Add(NewRate(r.Id, rateTypes[2], 6000));
+        context.Add(NewRate(r.Id, rateTypes[3], 6000));
         context.Add(NewWork(r.Id, new DateOnly(1989, 6, 22), new DateOnly(1995, 8, 4), "AeroDef Sales",
                                      "Virginia Beach VA", "Vertical Sales Manager, Army East",
                                      "Developed business relationships with key decision makers at the Command, Division, Brigade, etc. levels."));

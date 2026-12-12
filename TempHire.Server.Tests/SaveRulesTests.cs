@@ -323,10 +323,11 @@ public sealed class SaveRulesTests : IDisposable
     }
 
     // ------------------------------------------------------------------------------------------
-    // One address and one phone number per type: rules on the resource (ADDRESS_TYPES_DIFFERENT,
-    // PHONE_NUMBER_TYPES_DIFFERENT, in the metadata's "addresses" and "phoneNumbers" groups) that
-    // read its addresses and phone numbers, the stored ones too, not just the save's.  A type is
-    // unique within a resource, not across resources.
+    // One address, one phone number and one rate per type: rules on the resource
+    // (ADDRESS_TYPES_DIFFERENT, PHONE_NUMBER_TYPES_DIFFERENT, RATE_TYPES_DIFFERENT, in the
+    // metadata's "addresses", "phoneNumbers" and "rates" groups) that read its addresses, phone
+    // numbers and rates, the stored ones too, not just the save's.  A type is unique within a
+    // resource, not across resources.
     // ------------------------------------------------------------------------------------------
 
     [Fact]
@@ -358,6 +359,28 @@ public sealed class SaveRulesTests : IDisposable
             ("PHONE_NUMBER_TYPES_DIFFERENT", "A staffing resource must have only one phone number per type", resource.Id),
             (error.ErrorName, error.ErrorMessage, Assert.Single(error.KeyValues.Cast<Guid>())));
         Assert.Null(_db.Load<PhoneNumber>(phone.Id));
+    }
+
+    [Fact]
+    public async Task ANewRateOfATypeAStoredOneHasIsRefused()
+    {
+        var (resource, _, _) = _db.StoreValidResource();
+        _db.Store(SaveFixture.Rate(resource.Id, 100m));
+        var rate = SaveFixture.Rate(resource.Id, 120m);
+
+        var errors = await Assert.ThrowsAsync<EntityErrorsException>(() => _db.SaveAsync(new SaveBundle().Add(rate).Build()));
+
+        var error = Assert.Single(errors.EntityErrors);
+        Assert.Equal(
+            ("RATE_TYPES_DIFFERENT", typeof(StaffingResource).FullName, "A staffing resource must have only one rate per type", resource.Id),
+            (error.ErrorName, error.EntityTypeName, error.ErrorMessage, Assert.Single(error.KeyValues.Cast<Guid>())));
+        Assert.Null(_db.Load<Rate>(rate.Id));
+
+        // Another type is fine, and so is the same type on another resource.
+        var (other, _, _) = _db.StoreValidResource();
+        await _db.SaveAsync(new SaveBundle()
+            .Add(SaveFixture.Rate(resource.Id, 900m, SaveFixture.DailyRateTypeId))
+            .Add(SaveFixture.Rate(other.Id, 110m)).Build());
     }
 
     [Fact]
@@ -546,10 +569,12 @@ public sealed class SaveRulesTests : IDisposable
             Assert.Equal([("RATE_TWO_DECIMALS", "Amount")], await ErrorsOf(new SaveBundle().Add(SaveFixture.Rate(resource.Id, amount))));
         }
 
-        // Including amounts a double can't hold exactly, such as 0.29 (0.28999...).
+        // Including amounts a double can't hold exactly, such as 0.29 (0.28999...).  Each on its own
+        // resource, which has only one rate of a type.
         foreach (var amount in new[] { 125m, 125.5m, 125.55m, 0.29m, 1234567.89m })
         {
-            var rate = SaveFixture.Rate(resource.Id, amount);
+            var (owner, _, _) = _db.StoreValidResource();
+            var rate = SaveFixture.Rate(owner.Id, amount);
             await _db.SaveAsync(new SaveBundle().Add(rate).Build());
             Assert.Equal(amount, _db.Load<Rate>(rate.Id).Amount);
         }

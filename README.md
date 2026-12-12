@@ -959,11 +959,11 @@ The validation rules are written once, here, in two places:
   future nor more than 123 years ago (the longest documented life is 122); a job (work experience)
   starts on or after the date of birth, or without one no more than 123 years ago, isn't in the
   future, and ends after it starts or not at all (the current job); and a staffing resource has at
-  least one address and one phone number, at most one address and one phone number of each type,
-  has a date of birth once it has a hire date, and is at least 18 years old when hired.  The
-  address and phone number rules are rules on the resource, in two groups, `addresses` and
-  `phoneNumbers`, so that a client can pick out a group's errors (the `group` of a
-  `ValidationError`) and show them above the list they are about.  "One of each type" is an
+  least one address and one phone number, at most one address, one phone number and one rate of
+  each type, has a date of birth once it has a hire date, and is at least 18 years old when hired.
+  The address, phone number and rate rules are rules on the resource, in three groups,
+  `addresses`, `phoneNumbers` and `rates`, so that a client can pick out a group's errors (the
+  `group` of a `ValidationError`) and show them above the list they are about.  "One of each type" is an
   expression over the resource's own addresses (`ADDRESS_TYPES_DIFFERENT`), not the library's
   `unique` validator: `unique` compares a value with every entity of the type in the store, so
   two resources with a Home address each would break it.  The expression calls `isUnique`, a

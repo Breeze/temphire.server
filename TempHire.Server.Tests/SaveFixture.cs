@@ -31,7 +31,7 @@ public sealed class SaveFixture : IDisposable
     public static readonly Guid PhoneNumberTypeId = Guid.NewGuid();
 
     /// <summary>
-    /// Second types, for a resource's second address or phone number: a resource has only one of
+    /// Second types, for a resource's second address, phone number or rate: a resource has only one of
     /// each type (the validation metadata's <c>unique</c> rules).
     /// </summary>
     public static readonly Guid WorkAddressTypeId = Guid.NewGuid();
@@ -41,6 +41,7 @@ public sealed class SaveFixture : IDisposable
     /// <summary>Today, for the date-only properties: date of birth, hire date, a job's From and To.</summary>
     public static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
     public static readonly Guid RateTypeId = Guid.NewGuid();
+    public static readonly Guid DailyRateTypeId = Guid.NewGuid();
 
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly ServiceProvider _services;
@@ -63,6 +64,7 @@ public sealed class SaveFixture : IDisposable
         db.PhoneNumberTypes.Add(new PhoneNumberType { Id = MobilePhoneNumberTypeId, Name = "Mobile" });
         db.States.Add(new State { Id = StateId, Name = "Washington", ShortName = "WA" });
         db.RateTypes.Add(new RateType { Id = RateTypeId, Name = "Hourly", DisplayName = "Hourly", Sequence = 1 });
+        db.RateTypes.Add(new RateType { Id = DailyRateTypeId, Name = "Daily", DisplayName = "Daily", Sequence = 2 });
         db.SaveChanges();
     }
 
@@ -154,8 +156,9 @@ public sealed class SaveFixture : IDisposable
             PositionTitle = "Analyst", Company = "Bluewater", Location = "Seattle", Description = "Reports", TenantId = Tenant,
         };
 
-    public static Rate Rate(Guid resourceId, decimal amount) =>
-        new() { Id = Guid.NewGuid(), StaffingResourceId = resourceId, RateTypeId = RateTypeId, Amount = amount, TenantId = Tenant };
+    /// <summary>A rate of a resource's, of the Hourly type unless <paramref name="typeId"/> says otherwise.</summary>
+    public static Rate Rate(Guid resourceId, decimal amount, Guid? typeId = null) =>
+        new() { Id = Guid.NewGuid(), StaffingResourceId = resourceId, RateTypeId = typeId ?? RateTypeId, Amount = amount, TenantId = Tenant };
 
     /// <summary>A resource with an address and a phone number, stored: one that passes every rule.</summary>
     public (StaffingResource Resource, Address Address, PhoneNumber Phone) StoreValidResource()
