@@ -1,6 +1,5 @@
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace TempHire.Model;
 
@@ -47,12 +46,6 @@ public class TempHireDbContext(
     public DbSet<WorkExperienceItem> WorkExperienceItems { get; set; }
 
     private const string SkillKey = "DescriptionKey";
-
-    /// <summary>
-    /// The rows the unique indexes cover: all but those a save has set aside, with a negative
-    /// version, while it writes the others (<see cref="SetAsideRowsTradingValuesAsync"/>).
-    /// </summary>
-    private const string NotSetAside = "[RowVersion] >= 0";
 
     /// <summary>
     /// The unique indexes and check constraints mirror rules of the validation metadata
@@ -110,7 +103,7 @@ public class TempHireDbContext(
                 .HasForeignKey(e => e.StateId)
                 .OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(e => e.StaffingResourceId);
-            b.HasIndex(e => new { e.StaffingResourceId, e.AddressTypeId }).IsUnique().HasFilter(NotSetAside); // ADDRESS_TYPES_DIFFERENT
+            b.HasIndex(e => new { e.StaffingResourceId, e.AddressTypeId }).IsUnique().HasFilter(UniqueValueSwaps.IndexFilter); // ADDRESS_TYPES_DIFFERENT
         });
 
         modelBuilder.Entity<PhoneNumber>(b =>
@@ -121,7 +114,7 @@ public class TempHireDbContext(
                 .HasForeignKey(e => e.PhoneNumberTypeId)
                 .OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(e => e.StaffingResourceId);
-            b.HasIndex(e => new { e.StaffingResourceId, e.PhoneNumberTypeId }).IsUnique().HasFilter(NotSetAside); // PHONE_NUMBER_TYPES_DIFFERENT
+            b.HasIndex(e => new { e.StaffingResourceId, e.PhoneNumberTypeId }).IsUnique().HasFilter(UniqueValueSwaps.IndexFilter); // PHONE_NUMBER_TYPES_DIFFERENT
         });
 
         modelBuilder.Entity<Rate>(b =>
@@ -132,7 +125,7 @@ public class TempHireDbContext(
                 .HasForeignKey(e => e.RateTypeId)
                 .OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(e => e.StaffingResourceId);
-            b.HasIndex(e => new { e.StaffingResourceId, e.RateTypeId }).IsUnique().HasFilter(NotSetAside); // RATE_TYPES_DIFFERENT
+            b.HasIndex(e => new { e.StaffingResourceId, e.RateTypeId }).IsUnique().HasFilter(UniqueValueSwaps.IndexFilter); // RATE_TYPES_DIFFERENT
         });
 
         modelBuilder.Entity<Skill>(b =>
@@ -147,7 +140,7 @@ public class TempHireDbContext(
             b.Property<string>(SkillKey).HasMaxLength(200).HasComputedColumnSql(Database.IsSqlServer()
                 ? "LOWER(LTRIM(RTRIM([Description])) COLLATE Latin1_General_100_BIN2)"
                 : "LOWER(TRIM([Description]))", stored: true);
-            b.HasIndex(nameof(Skill.StaffingResourceId), SkillKey).IsUnique().HasFilter(NotSetAside);
+            b.HasIndex(nameof(Skill.StaffingResourceId), SkillKey).IsUnique().HasFilter(UniqueValueSwaps.IndexFilter);
         });
 
         modelBuilder.Entity<WorkExperienceItem>(b =>
@@ -231,85 +224,9 @@ public class TempHireDbContext(
     {
         EnforceTenant();
 
-        var trading = RowsTradingValues();
-        if (trading.Count == 0)
-        {
-            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-        }
-
-        // Setting rows aside and writing them is one transaction: the caller's, if there is one.
-        await using var transaction = Database.CurrentTransaction is null
-            ? await Database.BeginTransactionAsync(cancellationToken)
-            : null;
-        await SetAsideRowsTradingValuesAsync(trading, cancellationToken);
-        var count = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-        if (transaction is not null)
-        {
-            await transaction.CommitAsync(cancellationToken);
-        }
-        return count;
-    }
-
-    /// <summary>
-    /// The modified rows that may trade values of a unique index with each other: several rows of
-    /// one type whose indexed values change, such as a Home and a Work address that swap types.
-    /// </summary>
-    private List<EntityEntry<AuditEntityBase>> RowsTradingValues()
-    {
-        return [.. ChangeTracker.Entries<AuditEntityBase>()
-            .Where(e => e.State == EntityState.Modified && IndexedValuesChange(e))
-            .GroupBy(e => e.Metadata)
-            .Where(g => g.Count() > 1)
-            .SelectMany(g => g)];
-
-        static bool IndexedValuesChange(EntityEntry entry)
-        {
-            return entry.Entity switch
-            {
-                Address => Changes(nameof(Address.StaffingResourceId), nameof(Address.AddressTypeId)),
-                PhoneNumber => Changes(nameof(PhoneNumber.StaffingResourceId), nameof(PhoneNumber.PhoneNumberTypeId)),
-                Rate => Changes(nameof(Rate.StaffingResourceId), nameof(Rate.RateTypeId)),
-                Skill => Changes(nameof(Skill.StaffingResourceId), nameof(Skill.Description)),
-                _ => false,
-            };
-
-            bool Changes(params string[] names) =>
-                names.Select(entry.Property).Any(p => !Equals(p.OriginalValue, p.CurrentValue));
-        }
-    }
-
-    /// <summary>
-    /// Takes the rows out of the unique indexes until they are written.  SQL Server checks an index
-    /// after each UPDATE, not at the end of the transaction, so of two rows that swap types the
-    /// first one written would be refused for the value the second still has.  A negative version
-    /// takes a row out (the indexes' filter), and the UPDATE that follows gives it its new one.
-    /// <para>
-    /// The concurrency check still holds: a row is only set aside while it has the version the
-    /// client loaded, and the UPDATE that follows looks for the version it was set aside with.
-    /// </para>
-    /// </summary>
-    private async Task SetAsideRowsTradingValuesAsync(List<EntityEntry<AuditEntityBase>> rows, CancellationToken cancellationToken)
-    {
-        foreach (var row in rows)
-        {
-            await (Task)SetAsideMethod.MakeGenericMethod(row.Metadata.ClrType).Invoke(this, [row, cancellationToken]);
-        }
-    }
-
-    private static readonly MethodInfo SetAsideMethod =
-        typeof(TempHireDbContext).GetMethod(nameof(SetAsideAsync), BindingFlags.NonPublic | BindingFlags.Instance);
-
-    private async Task SetAsideAsync<T>(EntityEntry<AuditEntityBase> row, CancellationToken cancellationToken) where T : AuditEntityBase
-    {
-        var id = (Guid)row.Property("Id").CurrentValue;
-        var version = row.Property(e => e.RowVersion);
-        var loaded = version.OriginalValue;
-        var setAside = -1 - loaded;
-
-        await Set<T>()
-            .Where(e => EF.Property<Guid>(e, "Id") == id && e.RowVersion == loaded)
-            .ExecuteUpdateAsync(u => u.SetProperty(e => e.RowVersion, setAside), cancellationToken);
-        version.OriginalValue = setAside;
+        // Two addresses that swap types, for example, need a step before the save.
+        await UniqueValueSwaps.SetAsideAsync(this, cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 
     /// <summary>
