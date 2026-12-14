@@ -620,7 +620,8 @@ public sealed class SaveRulesTests : IDisposable
 
     /// <summary>
     /// What a client that bypasses the UI might send.  Breeze can't read it into the entity, so
-    /// no rule ever sees it: the save fails as a bad request (400), not as a server error.
+    /// no rule ever sees it: the save fails with Breeze's exception for that, which Breeze's filter
+    /// answers as a bad request (400), not as a server error.
     /// </summary>
     [Theory]
     [InlineData("From", "\"soon\"")]
@@ -642,7 +643,6 @@ public sealed class SaveRulesTests : IDisposable
 
         var error = await Assert.ThrowsAsync<UnreadableSaveBundleException>(() => _db.SaveAsync(bundle));
 
-        Assert.StartsWith("The save could not be read: ", error.Message);
         Assert.NotNull(error.InnerException);
     }
 

@@ -163,8 +163,6 @@ public class TempHirePersistenceManager(
     /// </summary>
     protected override bool BeforeSaveEntity(EntityInfo entityInfo)
     {
-        _bundleRead = true;
-
         // Breeze calls this for each entity before BeforeSaveEntitiesAsync, so the role is checked here
         // first: a reader's save is refused before anything else looks at it.
         EnsureMaySave();
@@ -191,29 +189,12 @@ public class TempHirePersistenceManager(
     }
 
     /// <summary>
-    /// Saves a Breeze save bundle, as Breeze's <c>SaveChangesAsync</c> does, but a bundle Breeze
-    /// can't read - a date that isn't one, a number too large for a decimal, a value of the wrong
-    /// JSON type - fails with an <see cref="UnreadableSaveBundleException"/>, which answers 400,
-    /// rather than with the deserializer's own exception, which answers 500 as if the server had
-    /// failed.  Breeze reads every entity of the bundle before it calls <see cref="BeforeSaveEntity"/>
-    /// for any of them, so whatever fails before that is the reading.
-    /// <para>
-    /// Unless the caller chooses otherwise, validating and writing are one transaction
-    /// (<see cref="OneTransaction"/>).
-    /// </para>
+    /// Saves a Breeze save bundle, as Breeze's <c>SaveChangesAsync</c> does, but validating and writing
+    /// are one transaction (<see cref="OneTransaction"/>), unless the caller chooses otherwise.
     /// </summary>
-    public new async Task<SaveResult> SaveChangesAsync(
-        JObject saveBundle, TransactionSettings transactionSettings = null, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            return await base.SaveChangesAsync(saveBundle, transactionSettings ?? OneTransaction, cancellationToken);
-        }
-        catch (Exception e) when (!_bundleRead && e is not OperationCanceledException)
-        {
-            throw new UnreadableSaveBundleException(e);
-        }
-    }
+    public override Task<SaveResult> SaveChangesAsync(
+        JObject saveBundle, TransactionSettings transactionSettings = null, CancellationToken cancellationToken = default) =>
+        base.SaveChangesAsync(saveBundle, transactionSettings ?? OneTransaction, cancellationToken);
 
     /// <summary>
     /// Has Breeze start a transaction before the save is validated, and commit it once everything is
@@ -225,18 +206,14 @@ public class TempHirePersistenceManager(
     /// </summary>
     private static readonly TransactionSettings OneTransaction = new() { TransactionType = TransactionType.DbTransaction };
 
-    /// <summary>Set once Breeze has read the save bundle's entities: see <see cref="SaveChangesAsync"/>.</summary>
-    private bool _bundleRead;
-
     /// <summary>Not supported: a save must be asynchronous, see <c>SaveChangesAsync</c>.</summary>
-    public new SaveResult SaveChanges(JObject saveBundle, TransactionSettings transactionSettings = null) =>
+    public override SaveResult SaveChanges(JObject saveBundle, TransactionSettings transactionSettings = null) =>
         throw new NotSupportedException(
             "TempHire saves asynchronously, so that validation rules can be asynchronous: use SaveChangesAsync.");
 
     protected override async Task<Dictionary<Type, List<EntityInfo>>> BeforeSaveEntitiesAsync(
         Dictionary<Type, List<EntityInfo>> saveMap, CancellationToken cancellationToken)
     {
-        _bundleRead = true;
         EnsureMaySave();
         StampAuditColumns(saveMap);
 

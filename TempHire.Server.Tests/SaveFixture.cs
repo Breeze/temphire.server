@@ -93,7 +93,9 @@ public sealed class SaveFixture : IDisposable
         using var scope = _services.CreateScope();
         var editor = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.Name, "anna@harbor.test"), new Claim(ClaimTypes.Role, TempHireRoles.Editor)], "test"));
-        var manager = new TempHirePersistenceManager(db, editor, scope.ServiceProvider.GetRequiredService<ValidationService>());
+        // As Breeze's type, so every test also checks that TempHire's SaveChangesAsync overrides Breeze's:
+        // bypassed, the save has no transaction and is refused (SaveAggregates.LockAsync).
+        PersistenceManager manager = new TempHirePersistenceManager(db, editor, scope.ServiceProvider.GetRequiredService<ValidationService>());
         return await manager.SaveChangesAsync(bundle);
     }
 

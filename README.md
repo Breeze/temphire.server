@@ -995,7 +995,7 @@ required`, `The City field is required.`).
 There are no rules that a date is a date or an amount a number.  On the client, Breeze's own
 validators check each property's data type.  On the server, a value that isn't one never reaches
 a rule: Breeze can't read it into the entity, and the save fails with `400 Bad Request` before any
-rule runs (`UnreadableSaveBundleException`; `ABundleThatCannotBeReadIsABadRequest` in
+rule runs (Breeze's `UnreadableSaveBundleException`; `ABundleThatCannotBeReadIsABadRequest` in
 `TempHire.Server.Tests`).  A save that can be read but breaks a rule fails with Breeze's
 entity errors, as above.
 
