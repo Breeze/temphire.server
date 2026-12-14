@@ -100,8 +100,8 @@ public class AddressUpdateTools(
         Run(server, context, _protection, input => ChooseAddressAsync(context.User, input, staffingResourceId, addressType, cancellationToken));
 
     [McpServerTool(Name = "complete_address", Title = "Complete an address", ReadOnly = true, OpenWorld = true)]
-    [Description("Step 1 of changing an address (editors only), before choosing which address: completes the " +
-                 "new address the user gave with " +
+    [Description("Step 1 of changing an address (editors only), once choose_staffing_resource has returned the " +
+                 "person, and before choosing which address: completes the new address the user gave with " +
                  "the address service, as one line, e.g. '908 W Capital Way, Tacoma, WA 98401'. If several " +
                  "addresses match, the app asks the user to pick one. Returns the completed address (street, city, " +
                  "state, ZIP code), that none matched, that the address service couldn't be reached, or that the " +

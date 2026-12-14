@@ -20,10 +20,11 @@ namespace TempHire.Server.Mcp;
 /// <summary>
 /// Lets an editor change one existing phone number of a staffing resource, through Quinn or another
 /// MCP client.  It works as the address update does (<see cref="AddressUpdateTools"/>), with the
-/// same checks, but the new value comes first: a phone number needs no address service, and one
-/// the rules refuse is no change at all, so it is checked against the validation rules and written
-/// the preferred way, <c>(206) 555-1234</c> (<see cref="PhoneNumberFormatter"/>, as the clients
-/// write it), before the user is asked which phone number to change.
+/// same checks and in the same order: the person first (<see cref="StaffingResourceChoiceTools"/>),
+/// then the new value.  A number the rules refuse is no change at all, so the new one is checked
+/// against the validation rules and written the preferred way, <c>(206) 555-1234</c>
+/// (<see cref="PhoneNumberFormatter"/>, as the clients write it), before the user is asked which
+/// phone number to change.
 ///
 /// <para>Three tools, called in turn:</para>
 /// <list type="number">
@@ -68,8 +69,9 @@ public class PhoneNumberUpdateTools(
     // ------------------------------------------------------------------------------------------
 
     [McpServerTool(Name = "format_phone_number", Title = "Check and format a phone number", ReadOnly = true)]
-    [Description("Step 1 of changing a phone number (editors only), before anything else: checks the new number " +
-                 "the user gave against the phone number rules (a U.S. number, area code included) and writes it the " +
+    [Description("Step 1 of changing a phone number (editors only), once choose_staffing_resource has returned " +
+                 "the person, and before choosing which phone number: checks the new number the " +
+                 "user gave against the phone number rules (a U.S. number, area code included) and writes it the " +
                  "preferred way, e.g. '253.555.0147' becomes '(253) 555-0147'. Returns the formatted number, or the " +
                  "rules it breaks: then ask the user for a corrected number, and don't go on until it is valid.")]
     public Task<object> FormatPhoneNumber(
