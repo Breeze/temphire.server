@@ -12,7 +12,7 @@ namespace TempHire.Server.Validation;
 public static class ExpressionFunctions
 {
     public static ValidationBuilder AddTempHireExpressionFunctions(this ValidationBuilder validation) =>
-        validation.AddExpressionFunction("isUnique", (Func<object?, ExpressionFunction?, bool>)IsUnique);
+        validation.AddExpressionFunction("isUnique", (Func<object, ExpressionFunction, bool>)IsUnique);
 
     /// <summary>
     /// <c>isUnique(items, selector?)</c>: whether no two items, or no two values the selector picks
@@ -27,7 +27,7 @@ public static class ExpressionFunctions
     /// the type in the store); this shows how an app adds its own.
     /// </para>
     /// </summary>
-    public static bool IsUnique(object? items, ExpressionFunction? selector)
+    public static bool IsUnique(object items, ExpressionFunction selector)
     {
         var values = JsRuntime.ToList(items)
             .Select((item, index) => selector is null ? item : selector(item, (double)index))
@@ -36,6 +36,6 @@ public static class ExpressionFunctions
     }
 
     // JavaScript's Array.prototype.indexOf: the first position of a value equal to it by ===.
-    private static int IndexOf(List<object?> values, object? value) =>
+    private static int IndexOf(List<object> values, object value) =>
         values.FindIndex(other => JsRuntime.StrictEquals(other, value));
 }
