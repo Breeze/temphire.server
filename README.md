@@ -63,9 +63,12 @@ components, the flow of a question and of a change, and why it is built that way
 ## Prerequisites
 
 - [.NET SDK](https://dotnet.microsoft.com/download) — the 10.0 SDK or later
-- SQL Server **LocalDB** (ships with the Visual Studio "Data storage and processing" workload and
-  with [SQL Server Express](https://www.microsoft.com/sql-server/sql-server-downloads)), or any
-  SQL Server instance — see [Using a different database](#using-a-different-database)
+- SQL Server **with Full-Text Search**, as the default instance on this machine (`localhost`):
+  [SQL Server Developer Edition](https://www.microsoft.com/sql-server/sql-server-downloads), with
+  the "Full-Text and Semantic Extractions for Search" feature checked in setup.  Quinn's
+  `search_free_text` needs it, so LocalDB, which doesn't have it, won't do: the `FreeTextIndexes`
+  migration stops the server's start with a message saying so.  Another instance: see
+  [Using a different database](#using-a-different-database)
 - For Quinn, one of: [Ollama](https://ollama.com) with the `qwen3:4b-instruct` model, the default
   (see [Setting up Ollama](#setting-up-ollama)); or an Anthropic API key for Claude (see
   [Setting up Claude](#setting-up-claude)).  The rest of the app works without either; Quinn then
@@ -153,8 +156,8 @@ React client's lets both versions run side by side, each with its own data:
 {
   "urls": "http://localhost:5100",
   "ConnectionStrings": {
-    "TempHire": "Server=(localdb)\\MSSQLLocalDB;Database=TempHireReact;...",
-    "TempHireIdentity": "Server=(localdb)\\MSSQLLocalDB;Database=TempHireReactIdentity;..."
+    "TempHire": "Server=localhost;Database=TempHireReact;...",
+    "TempHireIdentity": "Server=localhost;Database=TempHireReactIdentity;..."
   },
   "AllowedClientOrigins": [ "http://localhost:5173" ]
 }
@@ -217,8 +220,12 @@ Without the certificates the server stops at startup and says which setting is m
 dotnet test
 ```
 
-`TempHire.Server.Tests` has about 300 tests, most against an in-memory SQLite database, so they run
-real SQL and need no SQL Server:
+`TempHire.Server.Tests` has about 370 tests, most against an in-memory SQLite database, so they run
+real SQL and need no SQL Server.  `FreeTextSearchTests` need Full-Text Search, so they run on SQL
+Server: the local default instance, or the one in the `TEMPHIRE_TEST_SQLSERVER` environment
+variable (a connection string without a database).  Each test class creates a database of its own
+with the migrations and drops it afterwards; without such a server, those tests are skipped and
+say why.
 
 | Tests | What they cover |
 |---|---|
@@ -237,6 +244,7 @@ real SQL and need no SQL Server:
 | `AddressUpdateToolsTests` | Changing an address through the MCP tools, with an MCP client over HTTP and a stand-in for the user: which address, completing the new one (with the house number and ZIP code Photon lacks), and the save only after the user confirms, through the save interceptor; another resource's or company's address, a change that breaks the rules, a reader, and an answer the tool never asked for change nothing |
 | `PhoneNumberUpdateToolsTests` | Changing a phone number through the MCP tools, the same way: checking and formatting the new number with the phone number rules, which phone number (never asked for an invalid number), and the save only after the user confirms; an invalid number (not formatted into a valid one), another resource's or company's phone number, and a reader change nothing |
 | `ToolResultChangesTests` | What the tools of an answer saved, read from their results for the client to refresh and to keep with the answer, and only what a result reports under `changed` |
+| `FreeTextSearchTests` | Quinn's `search_free_text`, on SQL Server: a word in a summary or only in a job description (and which job), a whole question, other forms of a word, better matches first, and nothing from another company |
 | `QuinnQuestionsTests` | The questions Quinn's answer waits on: only the user asked can answer, once, with one of the choices offered; a question whose answer stream ends is cancelled |
 | `QuinnAgentTests` | Quinn's answer stream over HTTP, with a scripted model and the real tool loop, MCP client and MCP server: a change confirmed after the first token expired is saved with the answer's token, each change is reported before the next question, Quinn is told the user's date, text after a tool call starts a new paragraph, a timeout is reported as an error, and an MCP endpoint that can't be reached isn't blamed on Ollama; and, with the real Claude client on scripted responses, what a stopped, failed or finished answer is charged |
 | `UserTimeZoneTests` | The user's date today, from the time zone the client sends: either side of midnight, daylight saving time, and the UTC date for a name that is missing, unknown or not an IANA name |
@@ -295,9 +303,15 @@ client ──POST /api/agent/chat──► AgentController ──► QuinnAgent 
   `RequireAuthorization()`.  Its tools in `StaffingTools` are read-only: search people by name,
   skill or location, one person's details, skills, rate statistics, counts by location, work
   history, and words in the free text (summaries and job descriptions: languages, degrees,
-  certifications).  That last one is a `LIKE` per word, not SQL Server Full-Text Search, which
-  LocalDB doesn't have; for this much text it doesn't need an index.  They query with **EF Core LINQ, not SQL**, through the same `TempHireDbContext` as
-  Breeze, so the tenant filter applies to them as to everything else.  The tools in
+  certifications).  That last one is a natural-language search with SQL Server Full-Text Search:
+  the model's text ("speaks French") goes whole to `FREETEXTTABLE` over full-text indexes on
+  `StaffingResources.Summary` and `WorkExperienceItems.Description`, which matches the forms of
+  each word ("speak" also finds "speaks") and ranks the matches; the best come first.  SQL Server
+  adds a change to the indexes in the background, so a summary saved a moment ago may not be found
+  yet.  They query with **EF Core LINQ, not SQL**, through the same `TempHireDbContext` as
+  Breeze, so the tenant filter applies to them as to everything else.  The one piece of SQL,
+  `FREETEXTTABLE`, only returns keys and ranks; the tool joins them in LINQ to the entity sets,
+  which the filter limits.  The tools in
   `AddressUpdateTools` and `PhoneNumberUpdateTools`, after `StaffingResourceChoiceTools` has settled
   whose, let an editor change an existing address or phone number, and nothing else; see
   [Changing an address through Quinn](#changing-an-address-through-quinn) and
@@ -1174,6 +1188,12 @@ re-created**, losing its data.
 > or an idempotent SQL script run by the release pipeline.  And it never drops a database it cannot
 > migrate.  For a sample whose data is all seed data, both are fine.
 
+**The full-text indexes** for Quinn's `search_free_text` are in the `FreeTextIndexes` migration, as
+SQL: EF Core's model has no full-text indexes, so the model snapshot doesn't know about them.  A
+migration that changes `StaffingResources.Summary`, `WorkExperienceItems.Description` or either
+table's primary key has to drop that index first and create it again after; a new initial
+migration has to include them.
+
 **After changing an entity**, add a migration.  `dotnet-ef` is a local tool of the repository
 (`dotnet-tools.json`), with the same version as the EF Core packages:
 
@@ -1235,14 +1255,19 @@ it is still around.
 
 ## Using a different database
 
-The server targets SQL Server through `Microsoft.EntityFrameworkCore.SqlServer`. To point at a real
-instance instead of LocalDB, change the two connection strings in
-`TempHire.Server/appsettings.json`.
+The server targets SQL Server through `Microsoft.EntityFrameworkCore.SqlServer`, by default the
+local default instance (`Server=localhost`). To point at another instance, change the two
+connection strings in `TempHire.Server/appsettings.json` (or, per client, in its
+`server.appsettings.json`).  The instance needs Full-Text Search; LocalDB, SQL Server Express
+without Advanced Services and the default Linux container image (`mssql/server`) don't have it.
+The databases start out with the sample data on a new instance; nothing is copied from the old one.
 
 To move to another provider, swap the package in `TempHire.Model.csproj` and the three
 `options.UseSqlServer(...)` calls in `Program.cs`. What else in the model is SQL Server-specific:
-`[Column(TypeName = "decimal(18,2)")]` on `Rate.Amount`, and in `TempHireDbContext` the SQL of two
-[database constraints](#database-constraints), which has a SQLite version for the tests.
+`[Column(TypeName = "decimal(18,2)")]` on `Rate.Amount`, in `TempHireDbContext` the SQL of two
+[database constraints](#database-constraints), which has a SQLite version for the tests, and Quinn's
+`search_free_text` (`FREETEXTTABLE`, and the full-text indexes of the `FreeTextIndexes`
+migration), which needs another way to search on another provider.
 
 The migrations in `TempHire.Model/Migrations/` and `TempHire.Server/Migrations/` are generated for SQL Server; after switching
 provider, delete them and add a new initial migration (see [The database schema](#the-database-schema)).

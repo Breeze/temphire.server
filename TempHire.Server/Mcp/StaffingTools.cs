@@ -298,45 +298,62 @@ public class StaffingTools(TempHireDbContext db)
     }
 
     /// <summary>
-    /// Words in the free text: each person's summary and the descriptions of their past jobs, where
-    /// languages, degrees and certifications are written down rather than listed as skills.
+    /// A natural-language search of the free text: each person's summary and the descriptions of
+    /// their past jobs, where languages, degrees and certifications are written down rather than
+    /// listed as skills.
     ///
     /// <para>
-    /// A keyword search, not SQL Server Full-Text Search: that needs a full-text index, which
-    /// LocalDB and the default SQL Server container image can't hold, and the tests run on SQLite.
-    /// The text is short, so a <c>LIKE</c> per word is enough.  <c>LIKE</c> rather than
-    /// <c>Contains</c>, because it ignores case on SQLite as well as on SQL Server's default collation.
-    /// The database finds the people with any of the words; ranking them, by how many of the words
-    /// they have, and picking out where each word was found, is done here.
+    /// SQL Server Full-Text Search, through <c>FREETEXTTABLE</c> and the full-text indexes of the
+    /// <c>FreeTextIndexes</c> migration.  The whole text goes to SQL Server, which breaks it into
+    /// words, leaves out the noise words, matches the forms of each word ("speak" finds "speaks")
+    /// and ranks each summary and job description by how well it matches.  A person's score is the
+    /// rank of their summary plus that of their best-matching job; people with the higher score come
+    /// first.  The ranks come from <c>FREETEXTTABLE</c> as a <c>SqlQuery</c>, joined in LINQ to the
+    /// entity sets, so the tenant filter still applies.  The indexes follow changes in the background,
+    /// so a summary saved a moment ago may not be found yet.
     /// </para>
     /// </summary>
     [McpServerTool(Name = "search_free_text", Title = "Search summaries and job descriptions", ReadOnly = true)]
     [Description("Finds staffing resources by what their summary or the descriptions of their past jobs say: " +
                  "languages, degrees, schools, certifications, anything that isn't a listed skill. " +
-                 "Pass key words, e.g. 'French' or 'MBA Berkeley', not a sentence. " +
-                 "People with more of the words come first. Use it too when a skill search finds nobody.")]
+                 "Describe what to look for in plain words, e.g. 'speaks French' or 'MBA from Berkeley'; " +
+                 "other forms of a word count too. The best matches come first. " +
+                 "Use it too when a skill search finds nobody.")]
     public async Task<object> SearchFreeText(
-        [Description("One or more key words, e.g. 'French'")] string text,
+        [Description("What to look for, in plain words, e.g. 'speaks French'")] string text,
         [Description("Maximum number of people to return; default 30")] int limit = 30,
         CancellationToken cancellationToken = default)
     {
-        var terms = FreeTextTerms(text);
-        if (terms.Count == 0)
+        text = text?.Trim() ?? "";
+        if (!text.Any(char.IsLetterOrDigit))
         {
-            return new { matched = 0, returned = 0, message = "Give one or more key words to search for." };
+            return new { matched = 0, returned = 0, message = "Say what to search for, e.g. 'speaks French'." };
+        }
+        if (text.Length > FreeTextMaxLength)
+        {
+            text = text[..FreeTextMaxLength];
         }
 
-        // One query per word: a handful of words, and no OR to build from a variable number of them.
-        var ids = new HashSet<Guid>();
-        foreach (var pattern in terms.Select(LikePattern))
+        var summaryRanks = await _db.StaffingResources.AsNoTracking()
+            .Join(_db.Database.SqlQuery<FreeTextRank>(
+                    $"SELECT [KEY] AS [Id], [RANK] AS [Rank] FROM FREETEXTTABLE([StaffingResources], [Summary], {text})"),
+                r => r.Id, hit => hit.Id, (r, hit) => new { r.Id, hit.Rank })
+            .ToDictionaryAsync(h => h.Id, h => h.Rank, cancellationToken);
+
+        var jobRanks = await _db.WorkExperienceItems.AsNoTracking()
+            .Join(_db.Database.SqlQuery<FreeTextRank>(
+                    $"SELECT [KEY] AS [Id], [RANK] AS [Rank] FROM FREETEXTTABLE([WorkExperienceItems], [Description], {text})"),
+                w => w.Id, hit => hit.Id, (w, hit) => new { w.Id, w.StaffingResourceId, hit.Rank })
+            .ToListAsync(cancellationToken);
+
+        var scores = new Dictionary<Guid, int>(summaryRanks);
+        foreach (var best in jobRanks.GroupBy(j => j.StaffingResourceId, j => j.Rank))
         {
-            ids.UnionWith(await _db.StaffingResources.AsNoTracking()
-                .Where(r => EF.Functions.Like(r.Summary, pattern, LikeEscape)
-                            || r.WorkExperience.Any(w => EF.Functions.Like(w.Description, pattern, LikeEscape)))
-                .Select(r => r.Id)
-                .ToListAsync(cancellationToken));
+            scores[best.Key] = scores.GetValueOrDefault(best.Key) + best.Max();
         }
 
+        var ids = scores.Keys.ToList();
+        var jobIds = jobRanks.Select(j => j.Id).ToList();
         var candidates = await _db.StaffingResources.AsNoTracking()
             .AsSplitQuery()
             .Where(r => ids.Contains(r.Id))
@@ -347,72 +364,40 @@ public class StaffingTools(TempHireDbContext db)
                 r.MiddleName,
                 r.LastName,
                 r.Summary,
-                jobs = r.WorkExperience.OrderByDescending(w => w.From)
+                jobs = r.WorkExperience.Where(w => jobIds.Contains(w.Id))
+                    .OrderByDescending(w => w.From)
                     .Select(w => new { w.Company, position = w.PositionTitle, w.Description })
                     .ToList()
             })
             .ToListAsync(cancellationToken);
 
         var people = candidates
-            .Select(r =>
+            .OrderByDescending(r => scores[r.Id]).ThenBy(r => r.LastName).ThenBy(r => r.FirstName)
+            .Select(r => new
             {
-                var inSummary = terms.Where(t => Mentions(r.Summary, t)).ToList();
-                var jobs = r.jobs.Where(j => terms.Any(t => Mentions(j.Description, t))).ToList();
-                var matchedTerms = terms.Where(t => inSummary.Contains(t) || jobs.Any(j => Mentions(j.Description, t))).ToList();
-                return new
-                {
-                    id = r.Id,
-                    name = FullName(r.FirstName, r.MiddleName, r.LastName),
-                    r.LastName,
-                    r.FirstName,
-                    matchedTerms,
-                    summary = inSummary.Count > 0 ? r.Summary : null,
-                    jobs = jobs.Count > 0 ? jobs : null
-                };
+                id = r.Id,
+                name = FullName(r.FirstName, r.MiddleName, r.LastName),
+                summary = summaryRanks.ContainsKey(r.Id) ? r.Summary : null,
+                jobs = r.jobs.Count > 0 ? r.jobs : null
             })
-            .OrderByDescending(p => p.matchedTerms.Count).ThenBy(p => p.LastName).ThenBy(p => p.FirstName)
             .ToList();
 
-        var returned = people
-            .Take(Math.Clamp(limit, 1, 100))
-            .Select(p => new { p.id, p.name, p.matchedTerms, p.summary, p.jobs })
-            .ToList();
-
-        return new { matched = people.Count, returned = returned.Count, terms, people = returned };
+        var returned = people.Take(Math.Clamp(limit, 1, 100)).ToList();
+        return new { matched = people.Count, returned = returned.Count, people = returned };
     }
 
-    /// <summary>Words too common to search for, as in "French and German".</summary>
-    private static readonly HashSet<string> FreeTextStopWords =
-        new(["a", "an", "and", "or", "the", "of", "in"], StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>The escape character in <see cref="LikePattern"/>.</summary>
-    private const string LikeEscape = "\\";
-
     /// <summary>
-    /// The words <c>search_free_text</c> looks for: <paramref name="text"/> split at anything that
-    /// isn't a letter or a digit, without one-letter words or <see cref="FreeTextStopWords"/>, each
-    /// once, at most eight.
+    /// The longest text <c>search_free_text</c> passes on: a question or a few key words, not a
+    /// document.  <c>FREETEXT</c> itself takes up to 4,000 characters.
     /// </summary>
-    internal static List<string> FreeTextTerms(string text) =>
-        System.Text.RegularExpressions.Regex.Split(text ?? "", @"[^\p{L}\p{N}]+")
-            .Where(t => t.Length >= 2 && !FreeTextStopWords.Contains(t))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(8)
-            .ToList();
+    private const int FreeTextMaxLength = 200;
 
-    /// <summary>
-    /// A <c>LIKE</c> pattern for text containing <paramref name="term"/>, with <c>%</c>, <c>_</c>
-    /// and <c>[</c> in it taken literally.  <see cref="FreeTextTerms"/> keeps only letters and
-    /// digits, so they can't be in a term today; the escaping keeps the pattern safe if that changes.
-    /// </summary>
-    internal static string LikePattern(string term) =>
-        "%" + term.Replace(LikeEscape, LikeEscape + LikeEscape)
-                  .Replace("%", LikeEscape + "%")
-                  .Replace("_", LikeEscape + "_")
-                  .Replace("[", LikeEscape + "[") + "%";
-
-    private static bool Mentions(string text, string term) =>
-        text is not null && text.Contains(term, StringComparison.OrdinalIgnoreCase);
+    /// <summary>A row of <c>FREETEXTTABLE</c>: the key of a matching row, and how well it matches.</summary>
+    private sealed class FreeTextRank
+    {
+        public Guid Id { get; set; }
+        public int Rank { get; set; }
+    }
 
     /// <summary>
     /// A person's name as every tool returns it: first, middle (if any) and last.  The middle name

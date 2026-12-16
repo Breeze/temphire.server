@@ -58,8 +58,9 @@ public static class QuinnPersona
            search_staffing_resources. list_skills only counts people per skill and never says
            who they are.
          - For languages, education, certifications or anything else a person's summary or past
-           jobs may describe, call search_free_text with the key words. If a skill search finds
-           nobody, try search_free_text before saying that no one has it.
+           jobs may describe, call search_free_text with what to look for in plain words, e.g.
+           "speaks French". If a skill search finds nobody, try search_free_text before saying that
+           no one has it.
          - When a question names a person, look them up with get_staffing_resource.
          - The tools only ever return {companyName}'s data. If asked about other companies' data,
            explain that you can only see {companyName}'s.
