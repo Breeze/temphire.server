@@ -250,7 +250,7 @@ real SQL and need no SQL Server:
 
 Quinn answers questions about the signed-in user's company's staffing data, in plain language:
 *Who knows SQL?*, *How many people do we have in each state?*, *Who has worked as a project
-manager?*  The clients show Quinn in a chat pane, and link the people Quinn mentions to their
+manager?*, *Who speaks French?*  The clients show Quinn in a chat pane, and link the people Quinn mentions to their
 records.
 
 Ask Quinn about their name, and they tell you where it comes from: *Punch*, the drink, is named
@@ -293,8 +293,10 @@ client ──POST /api/agent/chat──► AgentController ──► QuinnAgent 
 - **The MCP server** (`TempHire.Server/Mcp/`) uses the
   [MCP C# SDK](https://github.com/modelcontextprotocol/csharp-sdk) and is mapped at `/mcp` with
   `RequireAuthorization()`.  Its tools in `StaffingTools` are read-only: search people by name,
-  skill or location, one person's details, skills, rate statistics, counts by location, and work
-  history.  They query with **EF Core LINQ, not SQL**, through the same `TempHireDbContext` as
+  skill or location, one person's details, skills, rate statistics, counts by location, work
+  history, and words in the free text (summaries and job descriptions: languages, degrees,
+  certifications).  That last one is a `LIKE` per word, not SQL Server Full-Text Search, which
+  LocalDB doesn't have; for this much text it doesn't need an index.  They query with **EF Core LINQ, not SQL**, through the same `TempHireDbContext` as
   Breeze, so the tenant filter applies to them as to everything else.  The tools in
   `AddressUpdateTools` and `PhoneNumberUpdateTools`, after `StaffingResourceChoiceTools` has settled
   whose, let an editor change an existing address or phone number, and nothing else; see

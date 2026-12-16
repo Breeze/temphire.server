@@ -298,6 +298,123 @@ public class StaffingTools(TempHireDbContext db)
     }
 
     /// <summary>
+    /// Words in the free text: each person's summary and the descriptions of their past jobs, where
+    /// languages, degrees and certifications are written down rather than listed as skills.
+    ///
+    /// <para>
+    /// A keyword search, not SQL Server Full-Text Search: that needs a full-text index, which
+    /// LocalDB and the default SQL Server container image can't hold, and the tests run on SQLite.
+    /// The text is short, so a <c>LIKE</c> per word is enough.  <c>LIKE</c> rather than
+    /// <c>Contains</c>, because it ignores case on SQLite as well as on SQL Server's default collation.
+    /// The database finds the people with any of the words; ranking them, by how many of the words
+    /// they have, and picking out where each word was found, is done here.
+    /// </para>
+    /// </summary>
+    [McpServerTool(Name = "search_free_text", Title = "Search summaries and job descriptions", ReadOnly = true)]
+    [Description("Finds staffing resources by what their summary or the descriptions of their past jobs say: " +
+                 "languages, degrees, schools, certifications, anything that isn't a listed skill. " +
+                 "Pass key words, e.g. 'French' or 'MBA Berkeley', not a sentence. " +
+                 "People with more of the words come first. Use it too when a skill search finds nobody.")]
+    public async Task<object> SearchFreeText(
+        [Description("One or more key words, e.g. 'French'")] string text,
+        [Description("Maximum number of people to return; default 30")] int limit = 30,
+        CancellationToken cancellationToken = default)
+    {
+        var terms = FreeTextTerms(text);
+        if (terms.Count == 0)
+        {
+            return new { matched = 0, returned = 0, message = "Give one or more key words to search for." };
+        }
+
+        // One query per word: a handful of words, and no OR to build from a variable number of them.
+        var ids = new HashSet<Guid>();
+        foreach (var pattern in terms.Select(LikePattern))
+        {
+            ids.UnionWith(await _db.StaffingResources.AsNoTracking()
+                .Where(r => EF.Functions.Like(r.Summary, pattern, LikeEscape)
+                            || r.WorkExperience.Any(w => EF.Functions.Like(w.Description, pattern, LikeEscape)))
+                .Select(r => r.Id)
+                .ToListAsync(cancellationToken));
+        }
+
+        var candidates = await _db.StaffingResources.AsNoTracking()
+            .AsSplitQuery()
+            .Where(r => ids.Contains(r.Id))
+            .Select(r => new
+            {
+                r.Id,
+                r.FirstName,
+                r.MiddleName,
+                r.LastName,
+                r.Summary,
+                jobs = r.WorkExperience.OrderByDescending(w => w.From)
+                    .Select(w => new { w.Company, position = w.PositionTitle, w.Description })
+                    .ToList()
+            })
+            .ToListAsync(cancellationToken);
+
+        var people = candidates
+            .Select(r =>
+            {
+                var inSummary = terms.Where(t => Mentions(r.Summary, t)).ToList();
+                var jobs = r.jobs.Where(j => terms.Any(t => Mentions(j.Description, t))).ToList();
+                var matchedTerms = terms.Where(t => inSummary.Contains(t) || jobs.Any(j => Mentions(j.Description, t))).ToList();
+                return new
+                {
+                    id = r.Id,
+                    name = FullName(r.FirstName, r.MiddleName, r.LastName),
+                    r.LastName,
+                    r.FirstName,
+                    matchedTerms,
+                    summary = inSummary.Count > 0 ? r.Summary : null,
+                    jobs = jobs.Count > 0 ? jobs : null
+                };
+            })
+            .OrderByDescending(p => p.matchedTerms.Count).ThenBy(p => p.LastName).ThenBy(p => p.FirstName)
+            .ToList();
+
+        var returned = people
+            .Take(Math.Clamp(limit, 1, 100))
+            .Select(p => new { p.id, p.name, p.matchedTerms, p.summary, p.jobs })
+            .ToList();
+
+        return new { matched = people.Count, returned = returned.Count, terms, people = returned };
+    }
+
+    /// <summary>Words too common to search for, as in "French and German".</summary>
+    private static readonly HashSet<string> FreeTextStopWords =
+        new(["a", "an", "and", "or", "the", "of", "in"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The escape character in <see cref="LikePattern"/>.</summary>
+    private const string LikeEscape = "\\";
+
+    /// <summary>
+    /// The words <c>search_free_text</c> looks for: <paramref name="text"/> split at anything that
+    /// isn't a letter or a digit, without one-letter words or <see cref="FreeTextStopWords"/>, each
+    /// once, at most eight.
+    /// </summary>
+    internal static List<string> FreeTextTerms(string text) =>
+        System.Text.RegularExpressions.Regex.Split(text ?? "", @"[^\p{L}\p{N}]+")
+            .Where(t => t.Length >= 2 && !FreeTextStopWords.Contains(t))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(8)
+            .ToList();
+
+    /// <summary>
+    /// A <c>LIKE</c> pattern for text containing <paramref name="term"/>, with <c>%</c>, <c>_</c>
+    /// and <c>[</c> in it taken literally.  <see cref="FreeTextTerms"/> keeps only letters and
+    /// digits, so they can't be in a term today; the escaping keeps the pattern safe if that changes.
+    /// </summary>
+    internal static string LikePattern(string term) =>
+        "%" + term.Replace(LikeEscape, LikeEscape + LikeEscape)
+                  .Replace("%", LikeEscape + "%")
+                  .Replace("_", LikeEscape + "_")
+                  .Replace("[", LikeEscape + "[") + "%";
+
+    private static bool Mentions(string text, string term) =>
+        text is not null && text.Contains(term, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// A person's name as every tool returns it: first, middle (if any) and last.  The middle name
     /// matters: "Jane Doe" and "Jane M Doe" are different people, and the model, and the people
     /// <c>ToolResultPeople</c> finds, can only tell them apart if the results do.  Called in the final
