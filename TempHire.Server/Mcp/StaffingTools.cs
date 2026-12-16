@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using ModelContextProtocol.Server;
 using TempHire.Model;
+using TempHire.Server.Mcp.FreeTextSearch;
 
 namespace TempHire.Server.Mcp;
 
@@ -22,13 +24,15 @@ namespace TempHire.Server.Mcp;
 /// of the results, and the client links their names in Quinn's answer to their records.
 /// </para>
 /// <para>
-/// A new instance is created per request, with that request's <see cref="TempHireDbContext"/>.
+/// A new instance is created per request, with that request's <see cref="TempHireDbContext"/>,
+/// and the <see cref="FreeTextSearchOptions"/> that decide how <c>search_free_text</c> searches.
 /// </para>
 /// </summary>
 [McpServerToolType]
-public class StaffingTools(TempHireDbContext db)
+public class StaffingTools(TempHireDbContext db, IOptions<FreeTextSearchOptions> freeTextSearch)
 {
     private readonly TempHireDbContext _db = db;
+    private readonly FreeTextSearchOptions _freeTextSearch = freeTextSearch.Value;
 
     [McpServerTool(Name = "search_staffing_resources", Title = "Search staffing resources", ReadOnly = true)]
     [Description("Finds staffing resources (the people the company places) by name, skill or location. " +
@@ -303,21 +307,20 @@ public class StaffingTools(TempHireDbContext db)
     /// listed as skills.
     ///
     /// <para>
-    /// SQL Server Full-Text Search, through <c>FREETEXTTABLE</c> and the full-text indexes of the
-    /// <c>FreeTextIndexes</c> migration.  The whole text goes to SQL Server, which breaks it into
-    /// words, leaves out the noise words, matches the forms of each word ("speak" finds "speaks")
-    /// and ranks each summary and job description by how well it matches.  A person's score is the
-    /// rank of their summary plus that of their best-matching job; people with the higher score come
-    /// first.  The ranks come from <c>FREETEXTTABLE</c> as a <c>SqlQuery</c>, joined in LINQ to the
-    /// entity sets, so the tenant filter still applies.  The indexes follow changes in the background,
-    /// so a summary saved a moment ago may not be found yet.
+    /// The tool picks how to search from the configuration (<see cref="FreeTextSearchOptions"/>):
+    /// SQL Server Full-Text Search (<see cref="FullTextSearch"/>) when it is on, a ranked keyword
+    /// search (<see cref="KeywordSearch"/>) on a database without it, LocalDB by default.  Either
+    /// scores each summary and job description; a person's score is that of their summary plus
+    /// that of their best-matching job, and people with the higher score come first.  The result
+    /// says which search ran (<c>searchStrategy</c>, and a <c>note</c> for the model), so that
+    /// Quinn can tell the user, and with a keyword search that the answer may miss people.
     /// </para>
     /// </summary>
     [McpServerTool(Name = "search_free_text", Title = "Search summaries and job descriptions", ReadOnly = true)]
     [Description("Finds staffing resources by what their summary or the descriptions of their past jobs say: " +
                  "languages, degrees, schools, certifications, anything that isn't a listed skill. " +
-                 "Describe what to look for in plain words, e.g. 'speaks French' or 'MBA from Berkeley'; " +
-                 "other forms of a word count too. The best matches come first. " +
+                 "Describe what to look for in plain words, e.g. 'speaks French' or 'MBA from Berkeley'. " +
+                 "The best matches come first; searchStrategy and note say how it searched. " +
                  "Use it too when a skill search finds nobody.")]
     public async Task<object> SearchFreeText(
         [Description("What to look for, in plain words, e.g. 'speaks French'")] string text,
@@ -334,26 +337,17 @@ public class StaffingTools(TempHireDbContext db)
             text = text[..FreeTextMaxLength];
         }
 
-        var summaryRanks = await _db.StaffingResources.AsNoTracking()
-            .Join(_db.Database.SqlQuery<FreeTextRank>(
-                    $"SELECT [KEY] AS [Id], [RANK] AS [Rank] FROM FREETEXTTABLE([StaffingResources], [Summary], {text})"),
-                r => r.Id, hit => hit.Id, (r, hit) => new { r.Id, hit.Rank })
-            .ToDictionaryAsync(h => h.Id, h => h.Rank, cancellationToken);
+        IFreeTextSearch search = _freeTextSearch.UseFullTextSearch ? new FullTextSearch(_db) : new KeywordSearch(_db);
+        var matches = await search.FindAsync(text, cancellationToken);
 
-        var jobRanks = await _db.WorkExperienceItems.AsNoTracking()
-            .Join(_db.Database.SqlQuery<FreeTextRank>(
-                    $"SELECT [KEY] AS [Id], [RANK] AS [Rank] FROM FREETEXTTABLE([WorkExperienceItems], [Description], {text})"),
-                w => w.Id, hit => hit.Id, (w, hit) => new { w.Id, w.StaffingResourceId, hit.Rank })
-            .ToListAsync(cancellationToken);
-
-        var scores = new Dictionary<Guid, int>(summaryRanks);
-        foreach (var best in jobRanks.GroupBy(j => j.StaffingResourceId, j => j.Rank))
+        var scores = new Dictionary<Guid, int>(matches.SummaryScores);
+        foreach (var best in matches.Jobs.GroupBy(j => j.StaffingResourceId, j => j.Score))
         {
             scores[best.Key] = scores.GetValueOrDefault(best.Key) + best.Max();
         }
 
         var ids = scores.Keys.ToList();
-        var jobIds = jobRanks.Select(j => j.Id).ToList();
+        var jobIds = matches.Jobs.Select(j => j.Id).ToList();
         var candidates = await _db.StaffingResources.AsNoTracking()
             .AsSplitQuery()
             .Where(r => ids.Contains(r.Id))
@@ -377,13 +371,20 @@ public class StaffingTools(TempHireDbContext db)
             {
                 id = r.Id,
                 name = FullName(r.FirstName, r.MiddleName, r.LastName),
-                summary = summaryRanks.ContainsKey(r.Id) ? r.Summary : null,
+                summary = matches.SummaryScores.ContainsKey(r.Id) ? r.Summary : null,
                 jobs = r.jobs.Count > 0 ? r.jobs : null
             })
             .ToList();
 
         var returned = people.Take(Math.Clamp(limit, 1, 100)).ToList();
-        return new { matched = people.Count, returned = returned.Count, people = returned };
+        return new
+        {
+            searchStrategy = search.Strategy,
+            note = search.Note,
+            matched = people.Count,
+            returned = returned.Count,
+            people = returned
+        };
     }
 
     /// <summary>
@@ -391,13 +392,6 @@ public class StaffingTools(TempHireDbContext db)
     /// document.  <c>FREETEXT</c> itself takes up to 4,000 characters.
     /// </summary>
     private const int FreeTextMaxLength = 200;
-
-    /// <summary>A row of <c>FREETEXTTABLE</c>: the key of a matching row, and how well it matches.</summary>
-    private sealed class FreeTextRank
-    {
-        public Guid Id { get; set; }
-        public int Rank { get; set; }
-    }
 
     /// <summary>
     /// A person's name as every tool returns it: first, middle (if any) and last.  The middle name

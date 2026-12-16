@@ -1,5 +1,6 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using TempHire.Model;
 using Xunit;
 
@@ -7,8 +8,8 @@ namespace TempHire.Server.Tests;
 
 /// <summary>
 /// A TempHire database on a real SQL Server, for what SQLite can't do: Full-Text Search.  Created
-/// with the migrations, so the tests also check the <c>FreeTextIndexes</c> migration, and dropped
-/// afterwards.  One per test class (an <see cref="IClassFixture{TFixture}"/>); each test keeps to a
+/// with the migrations and <see cref="FullTextIndexes"/>, as the server does at startup with
+/// Full-Text Search on, so the tests also check the full-text indexes; dropped afterwards.  One per test class (an <see cref="IClassFixture{TFixture}"/>); each test keeps to a
 /// company of its own (<see cref="NewTenant"/>), so the tests don't see each other's rows.
 ///
 /// <para>
@@ -35,6 +36,7 @@ public sealed class SqlServerDatabase : IDisposable
 
         using var db = NewContext(null);
         db.Database.Migrate();
+        FullTextIndexes.EnsureCreated(db.Database, NullLogger.Instance);
     }
 
     public void Dispose()

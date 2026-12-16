@@ -314,6 +314,10 @@ var mcpToolJson = new System.Text.Json.JsonSerializerOptions(ModelContextProtoco
     Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
 };
 
+// How search_free_text searches the summaries and job descriptions: by keyword (the default, for
+// LocalDB) or with SQL Server Full-Text Search.  See FreeTextSearchOptions.
+builder.Services.Configure<FreeTextSearchOptions>(builder.Configuration.GetSection(FreeTextSearchOptions.SectionName));
+
 // Whom the user picked for a name, so a change that takes two messages doesn't ask twice: see ChosenPeople.
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ChosenPeople>();
@@ -419,7 +423,8 @@ if (exportIndex >= 0)
 // ---------------------------------------------------------------------------------------------
 // Schema migration and seeding, on startup.
 //
-// Applies any pending EF Core migrations, then seeds empty databases: the replacement for Punch's
+// Applies any pending EF Core migrations, creates the full-text indexes if Quinn's free-text search
+// uses Full-Text Search (FreeTextSearch:UseFullTextSearch), then seeds empty databases: the replacement for Punch's
 // ISampleDataProvider / "fake store", which populated an in-memory DevForce EntityManager.  Migrating
 // on startup is a convenience for this sample, not how a production app should do it; see
 // DatabaseSetup and the README.
@@ -428,7 +433,8 @@ using (var scope = app.Services.CreateScope())
 {
     var context = scope.ServiceProvider.GetRequiredService<TempHireDbContext>();
     var identityContext = scope.ServiceProvider.GetRequiredService<TempHireIdentityDbContext>();
-    DatabaseSetup.Prepare(context, identityContext, app.Logger);
+    var fullTextSearch = scope.ServiceProvider.GetRequiredService<IOptions<FreeTextSearchOptions>>().Value.UseFullTextSearch;
+    DatabaseSetup.Prepare(context, identityContext, fullTextSearch, app.Logger);
 
     // Quinn's usage tables, in the business database, after DatabaseSetup has created it.
     scope.ServiceProvider.GetRequiredService<QuinnUsageDbContext>().Database.Migrate();

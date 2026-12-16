@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Options;
 using TempHire.Model;
 using TempHire.Server.Mcp;
 using Xunit;
@@ -6,14 +7,27 @@ using Xunit;
 namespace TempHire.Server.Tests;
 
 /// <summary>
-/// Quinn's <c>search_free_text</c> (<see cref="StaffingTools.SearchFreeText"/>): words in the
-/// people's summaries and in the descriptions of their past jobs, where languages, degrees and
-/// certifications are written down rather than listed as skills.  SQL Server Full-Text Search, so
-/// on SQL Server (<see cref="SqlServerDatabase"/>), not SQLite; each test has a company of its own.
+/// Quinn's <c>search_free_text</c> (<see cref="StaffingTools.SearchFreeText"/>) with
+/// <c>FreeTextSearch:UseFullTextSearch</c> on: words in the people's summaries and in the
+/// descriptions of their past jobs, where languages, degrees and certifications are written down
+/// rather than listed as skills.  SQL Server Full-Text Search, so on SQL Server
+/// (<see cref="SqlServerDatabase"/>), not SQLite; each test has a company of its own.  The keyword
+/// search, used with the setting off, is in <see cref="KeywordSearchTests"/>.
 /// </summary>
 public sealed class FreeTextSearchTests(SqlServerDatabase db) : IClassFixture<SqlServerDatabase>
 {
     private readonly Guid _tenant = db.NewTenant();
+
+    [SqlServerFact]
+    public async Task Says_it_searched_with_Full_Text_Search()
+    {
+        await PersonAsync("Laura", "Callahan", "She reads and writes French.");
+
+        var result = await SearchAsync("French");
+
+        Assert.Equal("fullText", result.GetProperty("searchStrategy").GetString());
+        Assert.Contains("Full-Text Search", result.GetProperty("note").GetString());
+    }
 
     [SqlServerFact]
     public async Task Finds_a_word_in_the_summary_whatever_its_case()
@@ -126,6 +140,6 @@ public sealed class FreeTextSearchTests(SqlServerDatabase db) : IClassFixture<Sq
     private async Task<JsonElement> SearchAsync(string text)
     {
         using var context = db.NewContext(_tenant);
-        return JsonSerializer.SerializeToElement(await new StaffingTools(context).SearchFreeText(text));
+        return JsonSerializer.SerializeToElement(await new StaffingTools(context, Options.Create(new FreeTextSearchOptions { UseFullTextSearch = true })).SearchFreeText(text));
     }
 }

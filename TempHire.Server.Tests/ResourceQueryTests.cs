@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using TempHire.Server.Controllers;
 using TempHire.Server.Mcp;
 using Xunit;
@@ -74,7 +75,7 @@ public sealed class ResourceQueryTests : IDisposable
         var commands = new CommandCounter();
         using var context = _db.NewContext(commands);
 
-        var result = await new StaffingTools(context).GetStaffingResource($"{resource.FirstName} {resource.LastName}");
+        var result = await new StaffingTools(context, Options.Create(new FreeTextSearchOptions())).GetStaffingResource($"{resource.FirstName} {resource.LastName}");
 
         var json = JsonSerializer.SerializeToElement(result);
         Assert.True(json.GetProperty("found").GetBoolean());
