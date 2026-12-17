@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using TempHire.Server.Controllers;
 using TempHire.Server.Mcp;
 using Xunit;
@@ -65,7 +64,7 @@ public sealed class ResourceQueryTests : IDisposable
     }
 
     /// <summary>
-    /// Quinn's <c>get_staffing_resource</c> projects the same five collections: one query to find the
+    /// Quinn's <c>staffing_resource_get</c> projects the same five collections: one query to find the
     /// person by name, then a split query, one for the person and one per collection.
     /// </summary>
     [Fact]
@@ -75,7 +74,7 @@ public sealed class ResourceQueryTests : IDisposable
         var commands = new CommandCounter();
         using var context = _db.NewContext(commands);
 
-        var result = await new StaffingTools(context, Options.Create(new FreeTextSearchOptions())).GetStaffingResource($"{resource.FirstName} {resource.LastName}");
+        var result = await new StaffingResourceTools(context, new FakeStaffingResourceFreeTextSearch()).GetStaffingResource($"{resource.FirstName} {resource.LastName}");
 
         var json = JsonSerializer.SerializeToElement(result);
         Assert.True(json.GetProperty("found").GetBoolean());

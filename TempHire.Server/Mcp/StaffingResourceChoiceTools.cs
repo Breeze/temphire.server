@@ -36,7 +36,7 @@ namespace TempHire.Server.Mcp;
 public class StaffingResourceChoiceTools(TempHireDbContext db, IDataProtectionProvider protection, ChosenPeople chosenPeople)
 {
     /// <summary>The tools in this class: for editors only (see the MCP filters in Program.cs).</summary>
-    public static readonly IReadOnlySet<string> Names = new HashSet<string> { "choose_staffing_resource" };
+    public static readonly IReadOnlySet<string> Names = new HashSet<string> { "staffing_resource_choose" };
 
     /// <summary>More matches than this are not offered as a choice: the user is asked for more of the name.</summary>
     public const int MaxChoices = 10;
@@ -45,7 +45,7 @@ public class StaffingResourceChoiceTools(TempHireDbContext db, IDataProtectionPr
     private readonly IDataProtectionProvider _protection = protection;
     private readonly ChosenPeople _chosenPeople = chosenPeople;
 
-    [McpServerTool(Name = "choose_staffing_resource", Title = "Choose the staffing resource to change", ReadOnly = true)]
+    [McpServerTool(Name = "staffing_resource_choose", Title = "Choose the staffing resource to change", ReadOnly = true)]
     [Description("First step of changing an address or phone number (editors only), before asking for or checking " +
                  "the new value: finds the person by the name the user gave. If several people match, the app asks " +
                  "the user to pick one; if one matches only part of the name, the app asks the user to confirm them. " +
@@ -169,7 +169,7 @@ public class StaffingResourceChoiceTools(TempHireDbContext db, IDataProtectionPr
     }
 
     /// <summary>
-    /// The people whose name contains <paramref name="text"/>, as search_staffing_resources matches
+    /// The people whose name contains <paramref name="text"/>, as staffing_resource_search matches
     /// names: with or without the middle name.  One more than <see cref="MaxChoices"/> at most.  Only
     /// the user's tenant's, by the context's query filter, as for the read tools; the update tools
     /// check the chosen person's tenant again (<see cref="EditingTools.ResourceAsync"/>).

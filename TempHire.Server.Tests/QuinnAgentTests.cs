@@ -487,7 +487,7 @@ public sealed class QuinnAgentTests : EditingToolsTestHost
     private static string Type(JsonElement update) => update.GetProperty("type").GetString();
 
     private static FunctionCallContent Update(Guid resourceId, Guid phoneNumberId, string number) =>
-        new(Guid.NewGuid().ToString("N"), "update_staffing_resource_phone_number",
+        new(Guid.NewGuid().ToString("N"), "staffing_resource_update_phone_number",
             ToArguments(new { staffingResourceId = resourceId, phoneNumberId, number }));
 
     private async Task<AnswerStream> AskAsync(string token)

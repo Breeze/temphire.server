@@ -25,7 +25,7 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
     {
         var (resource, _, phone) = _db.StoreValidResource();
 
-        var result = await CallAsync("choose_phone_number_to_update", new { staffingResourceId = resource.Id, number = "253.555.0147" });
+        var result = await CallAsync("staffing_resource_choose_phone_number", new { staffingResourceId = resource.Id, number = "253.555.0147" });
 
         Assert.True(result.GetProperty("chosen").GetBoolean());
         Assert.Equal(phone.Id, result.GetProperty("phoneNumberId").GetGuid());
@@ -48,7 +48,7 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
         var (resource, _, _) = _db.StoreValidResource();
         _db.Store(Mobile(resource.Id));
 
-        var result = await CallAsync("choose_phone_number_to_update", new { staffingResourceId = resource.Id, number });
+        var result = await CallAsync("staffing_resource_choose_phone_number", new { staffingResourceId = resource.Id, number });
 
         Assert.False(result.GetProperty("chosen").GetBoolean());
         Assert.NotEmpty(result.GetProperty("errors").EnumerateArray());
@@ -63,7 +63,7 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
         _db.Store(mobile);
         _user = question => Choose(question, mobile.Id.ToString());
 
-        var result = await CallAsync("choose_phone_number_to_update", new { staffingResourceId = resource.Id, number = "253.555.0147" });
+        var result = await CallAsync("staffing_resource_choose_phone_number", new { staffingResourceId = resource.Id, number = "253.555.0147" });
 
         Assert.Equal(mobile.Id, result.GetProperty("phoneNumberId").GetGuid());
         var choices = Choices(Assert.Single(_asked));
@@ -81,7 +81,7 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
         var mobile = Mobile(resource.Id);
         _db.Store(mobile);
 
-        var result = await CallAsync("choose_phone_number_to_update", new { staffingResourceId = resource.Id, number = "253.555.0147", phoneNumberType = type });
+        var result = await CallAsync("staffing_resource_choose_phone_number", new { staffingResourceId = resource.Id, number = "253.555.0147", phoneNumberType = type });
 
         Assert.Equal(mobile.Id, result.GetProperty("phoneNumberId").GetGuid());
         Assert.Empty(_asked);
@@ -93,7 +93,7 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
         var (resource, _, _) = _db.StoreValidResource();
         _user = _ => new ElicitResult { Action = "cancel" };
 
-        var result = await CallAsync("choose_phone_number_to_update", new { staffingResourceId = resource.Id, number = "253.555.0147", phoneNumberType = "work" });
+        var result = await CallAsync("staffing_resource_choose_phone_number", new { staffingResourceId = resource.Id, number = "253.555.0147", phoneNumberType = "work" });
 
         Assert.False(result.GetProperty("chosen").GetBoolean());
         Assert.Contains("has no work phone number", Assert.Single(_asked).Message);
@@ -148,7 +148,7 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
         _user = _ => new ElicitResult { Action = "accept", Content = new Dictionary<string, JsonElement>() };
 
         // Unformatted, as a model might pass it: the user confirms, and the save stores, the preferred format.
-        var result = await CallAsync("update_staffing_resource_phone_number", Change(resource.Id, phone.Id, "253.555.0147"));
+        var result = await CallAsync("staffing_resource_update_phone_number", Change(resource.Id, phone.Id, "253.555.0147"));
 
         Assert.True(result.GetProperty("updated").GetBoolean());
         var changed = Assert.Single(result.GetProperty("changed").EnumerateArray());
@@ -178,7 +178,7 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
         var (resource, _, phone) = _db.StoreValidResource();
         _user = _ => new ElicitResult { Action = "cancel" };
 
-        var result = await CallAsync("update_staffing_resource_phone_number", Change(resource.Id, phone.Id));
+        var result = await CallAsync("staffing_resource_update_phone_number", Change(resource.Id, phone.Id));
 
         Assert.False(result.GetProperty("updated").GetBoolean());
         Assert.False(result.TryGetProperty("changed", out _));
@@ -191,7 +191,7 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
     {
         var (resource, _, phone) = _db.StoreValidResource();
 
-        var result = await CallAsync("update_staffing_resource_phone_number", Change(resource.Id, phone.Id, "206-555-1234"));
+        var result = await CallAsync("staffing_resource_update_phone_number", Change(resource.Id, phone.Id, "206-555-1234"));
 
         Assert.False(result.GetProperty("updated").GetBoolean());
         Assert.Contains("already is (206) 555-1234", result.GetProperty("message").GetString());
@@ -204,7 +204,7 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
         var (resource, _, _) = _db.StoreValidResource();
         var (_, _, othersPhone) = _db.StoreValidResource();
 
-        var result = await CallAsync("update_staffing_resource_phone_number", Change(resource.Id, othersPhone.Id));
+        var result = await CallAsync("staffing_resource_update_phone_number", Change(resource.Id, othersPhone.Id));
 
         Assert.False(result.GetProperty("updated").GetBoolean());
         Assert.Contains("isn't one of Ann Lee's", result.GetProperty("message").GetString());
@@ -224,7 +224,7 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
         theirPhone.TenantId = other;
         _db.StoreFor(other, theirs, theirPhone);
 
-        var result = await CallAsync("update_staffing_resource_phone_number", Change(resource.Id, theirPhone.Id));
+        var result = await CallAsync("staffing_resource_update_phone_number", Change(resource.Id, theirPhone.Id));
 
         Assert.Contains("No phone number with that id", result.GetProperty("message").GetString());
         Assert.Empty(_asked);
@@ -238,7 +238,7 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
     {
         var (resource, _, phone) = _db.StoreValidResource();
 
-        var result = await CallAsync("update_staffing_resource_phone_number", Change(resource.Id, phone.Id, number));
+        var result = await CallAsync("staffing_resource_update_phone_number", Change(resource.Id, phone.Id, number));
 
         Assert.False(result.GetProperty("updated").GetBoolean());
         Assert.NotEmpty(result.GetProperty("errors").EnumerateArray());
@@ -257,13 +257,13 @@ public sealed class PhoneNumberUpdateToolsTests : EditingToolsTestHost
         await using var client = await ConnectAsync(TempHireRoles.Reader);
 
         var tools = await client.ListToolsAsync();
-        Assert.Contains(tools, t => t.Name == "get_staffing_resource");
+        Assert.Contains(tools, t => t.Name == "staffing_resource_get");
         Assert.DoesNotContain(tools, t => PhoneNumberUpdateTools.Names.Contains(t.Name));
 
         foreach (var (tool, arguments) in new (string, object)[]
                  {
                      ("format_phone_number", new { number = "253-555-0147" }),
-                     ("update_staffing_resource_phone_number", Change(resource.Id, phone.Id))
+                     ("staffing_resource_update_phone_number", Change(resource.Id, phone.Id))
                  })
         {
             var result = await client.CallToolAsync(tool, ToArguments(arguments));

@@ -5,13 +5,13 @@ using Microsoft.Extensions.Caching.Memory;
 namespace TempHire.Server.Mcp;
 
 /// <summary>
-/// Whom the user picked or confirmed for a name in <c>choose_staffing_resource</c>, so they aren't
+/// Whom the user picked or confirmed for a name in <c>staffing_resource_choose</c>, so they aren't
 /// asked again for the same name while the change goes on.
 ///
 /// <para>
 /// A change usually takes two messages: "Update Li's address", the user picks Nancy Lynn Davolio,
 /// Quinn asks for the new address, the user gives it.  The second answer comes without the tool
-/// calls of the first, so the model calls <c>choose_staffing_resource</c> again, and the system
+/// calls of the first, so the model calls <c>staffing_resource_choose</c> again, and the system
 /// prompt asks it to pass the full name it wrote.  It doesn't always: it passed "Li" again, and the
 /// user had to pick Nancy a second time.  Remembering the user's own answer here doesn't depend on
 /// what the model passes.

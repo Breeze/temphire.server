@@ -29,7 +29,7 @@ internal static class EditingTools
     /// </summary>
     public const string UnknownResource =
         "No staffing resource with that id was found: the id is wrong, which doesn't mean the person doesn't exist. " +
-        "Nothing was changed. Don't tell the user or ask them anything: call choose_staffing_resource now with the " +
+        "Nothing was changed. Don't tell the user or ask them anything: call staffing_resource_choose now with the " +
         "person's full name, from the conversation, and go on with the id it returns.";
 
     public const string CannotAsk =

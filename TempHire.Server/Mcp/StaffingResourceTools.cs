@@ -1,15 +1,16 @@
 using System.ComponentModel;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using ModelContextProtocol.Server;
 using TempHire.Model;
-using TempHire.Server.Mcp.FreeTextSearch;
+using TempHire.Server.FreeTextSearch;
 
 namespace TempHire.Server.Mcp;
 
 /// <summary>
-/// The MCP server's tools: read-only questions over the staffing data, for Quinn (or any other
-/// MCP client with a TempHire access token).
+/// The MCP server's read-only tools over the staffing resources, for Quinn (or any other MCP client
+/// with a TempHire access token).  Each tool name starts with <c>staffing_resource_</c>: MCP has no
+/// groups of tools, so the prefix is what keeps them apart from another workspace's tools (an
+/// entity of its own, with its own tool class and prefix), and keeps them together in a list.
 ///
 /// <para>
 /// The tools are purpose-built rather than "run this SQL": each answers one kind of question, with
@@ -25,23 +26,24 @@ namespace TempHire.Server.Mcp;
 /// </para>
 /// <para>
 /// A new instance is created per request, with that request's <see cref="TempHireDbContext"/>,
-/// and the <see cref="FreeTextSearchOptions"/> that decide how <c>search_free_text</c> searches.
+/// and the <see cref="IStaffingResourceFreeTextSearch"/> that Program.cs registered for
+/// <c>staffing_resource_free_text_search</c>.
 /// </para>
 /// </summary>
 [McpServerToolType]
-public class StaffingTools(TempHireDbContext db, IOptions<FreeTextSearchOptions> freeTextSearch)
+public class StaffingResourceTools(TempHireDbContext db, IStaffingResourceFreeTextSearch freeTextSearch)
 {
     private readonly TempHireDbContext _db = db;
-    private readonly FreeTextSearchOptions _freeTextSearch = freeTextSearch.Value;
+    private readonly IStaffingResourceFreeTextSearch _freeTextSearch = freeTextSearch;
 
-    [McpServerTool(Name = "search_staffing_resources", Title = "Search staffing resources", ReadOnly = true)]
+    [McpServerTool(Name = "staffing_resource_search", Title = "Search staffing resources", ReadOnly = true)]
     [Description("Finds staffing resources (the people the company places) by name, skill or location. " +
                  "Use it for any question about who has a skill or who lives somewhere. " +
                  "Returns each person's name, primary city and state, primary phone, skills and hourly rate. " +
                  "Call it with no filters to list everyone.")]
     public async Task<object> SearchStaffingResources(
         [Description("Part of the person's name, e.g. 'Garcia'")] string name = null,
-        [Description("Only people with this skill, e.g. 'SQL' (see list_skills)")] string skill = null,
+        [Description("Only people with this skill, e.g. 'SQL' (see staffing_resource_list_skills)")] string skill = null,
         [Description("Only people whose primary address is in this city")] string city = null,
         [Description("Only people whose primary address is in this state: two-letter code, e.g. 'WA'")] string state = null,
         [Description("Maximum number of people to return; default 30")] int limit = 30,
@@ -90,7 +92,7 @@ public class StaffingTools(TempHireDbContext db, IOptions<FreeTextSearchOptions>
         return new { matched = total, returned = people.Count, people };
     }
 
-    [McpServerTool(Name = "get_staffing_resource", Title = "Get one staffing resource", ReadOnly = true)]
+    [McpServerTool(Name = "staffing_resource_get", Title = "Get one staffing resource", ReadOnly = true)]
     [Description("Everything about one person: summary, addresses, phone numbers, rates, skills and work history. " +
                  "If the name matches several people, returns their names instead; ask again with a fuller name.")]
     public async Task<object> GetStaffingResource(
@@ -165,9 +167,9 @@ public class StaffingTools(TempHireDbContext db, IOptions<FreeTextSearchOptions>
             .SingleAsync(cancellationToken);
     }
 
-    [McpServerTool(Name = "list_skills", Title = "List skills", ReadOnly = true)]
+    [McpServerTool(Name = "staffing_resource_list_skills", Title = "List skills", ReadOnly = true)]
     [Description("Every skill in the staffing pool, with how many people have it, most common first. " +
-                 "Only counts: to find out who has a skill, use search_staffing_resources with that skill.")]
+                 "Only counts: to find out who has a skill, use staffing_resource_search with that skill.")]
     public async Task<object> ListSkills(CancellationToken cancellationToken = default)
     {
         var skills = await _db.Skills.AsNoTracking()
@@ -179,7 +181,7 @@ public class StaffingTools(TempHireDbContext db, IOptions<FreeTextSearchOptions>
         return new { skills };
     }
 
-    [McpServerTool(Name = "rate_statistics", Title = "Rate statistics", ReadOnly = true)]
+    [McpServerTool(Name = "staffing_resource_rate_statistics", Title = "Rate statistics", ReadOnly = true)]
     [Description("Lowest, average and highest rate in US dollars, overall or per state or per skill. " +
                  "Also returns the people with the highest and lowest rate.")]
     public async Task<object> RateStatistics(
@@ -233,7 +235,7 @@ public class StaffingTools(TempHireDbContext db, IOptions<FreeTextSearchOptions>
         return new { rateType = type, currency = "USD", rows, highest, lowest };
     }
 
-    [McpServerTool(Name = "count_by_location", Title = "Count by location", ReadOnly = true)]
+    [McpServerTool(Name = "staffing_resource_count_by_location", Title = "Count by location", ReadOnly = true)]
     [Description("How many staffing resources live in each state or city (by primary address), most first.")]
     public async Task<object> CountByLocation(
         [Description("'state' (default) or 'city'")] string groupBy = "state",
@@ -254,7 +256,7 @@ public class StaffingTools(TempHireDbContext db, IOptions<FreeTextSearchOptions>
         return new { total = await _db.StaffingResources.CountAsync(cancellationToken), rows };
     }
 
-    [McpServerTool(Name = "search_work_history", Title = "Search work history", ReadOnly = true)]
+    [McpServerTool(Name = "staffing_resource_search_work_history", Title = "Search work history", ReadOnly = true)]
     [Description("Finds past jobs by company, position or location, with who held them and when.")]
     public async Task<object> SearchWorkHistory(
         [Description("Part of the company name, e.g. 'Bluewater'")] string company = null,
@@ -307,16 +309,18 @@ public class StaffingTools(TempHireDbContext db, IOptions<FreeTextSearchOptions>
     /// listed as skills.
     ///
     /// <para>
-    /// The tool picks how to search from the configuration (<see cref="FreeTextSearchOptions"/>):
-    /// SQL Server Full-Text Search (<see cref="FullTextSearch"/>) when it is on, a ranked keyword
-    /// search (<see cref="KeywordSearch"/>) on a database without it, LocalDB by default.  Either
-    /// scores each summary and job description; a person's score is that of their summary plus
+    /// The tool doesn't know how the text is searched: it is given an
+    /// <see cref="IStaffingResourceFreeTextSearch"/>, which Program.cs picks from the configuration
+    /// (<see cref="FreeTextSearchOptions"/>): SQL Server Full-Text Search
+    /// (<see cref="StaffingResourceFullTextSearch"/>) when it is on, a ranked keyword search
+    /// (<see cref="StaffingResourceKeywordSearch"/>) on a database without it, LocalDB by default.
+    /// Either scores each summary and job description; a person's score is that of their summary plus
     /// that of their best-matching job, and people with the higher score come first.  The result
     /// says which search ran (<c>searchStrategy</c>, and a <c>note</c> for the model), so that
     /// Quinn can tell the user, and with a keyword search that the answer may miss people.
     /// </para>
     /// </summary>
-    [McpServerTool(Name = "search_free_text", Title = "Search summaries and job descriptions", ReadOnly = true)]
+    [McpServerTool(Name = "staffing_resource_free_text_search", Title = "Search summaries and job descriptions", ReadOnly = true)]
     [Description("Finds staffing resources by what their summary or the descriptions of their past jobs say: " +
                  "languages, degrees, schools, certifications, anything that isn't a listed skill. " +
                  "Describe what to look for in plain words, e.g. 'speaks French' or 'MBA from Berkeley'. " +
@@ -337,8 +341,7 @@ public class StaffingTools(TempHireDbContext db, IOptions<FreeTextSearchOptions>
             text = text[..FreeTextMaxLength];
         }
 
-        IFreeTextSearch search = _freeTextSearch.UseFullTextSearch ? new FullTextSearch(_db) : new KeywordSearch(_db);
-        var matches = await search.FindAsync(text, cancellationToken);
+        var matches = await _freeTextSearch.FindAsync(text, cancellationToken);
 
         var scores = new Dictionary<Guid, int>(matches.SummaryScores);
         foreach (var best in matches.Jobs.GroupBy(j => j.StaffingResourceId, j => j.Score))
@@ -379,8 +382,8 @@ public class StaffingTools(TempHireDbContext db, IOptions<FreeTextSearchOptions>
         var returned = people.Take(Math.Clamp(limit, 1, 100)).ToList();
         return new
         {
-            searchStrategy = search.Strategy,
-            note = search.Note,
+            searchStrategy = _freeTextSearch.Strategy,
+            note = _freeTextSearch.Note,
             matched = people.Count,
             returned = returned.Count,
             people = returned
@@ -388,7 +391,7 @@ public class StaffingTools(TempHireDbContext db, IOptions<FreeTextSearchOptions>
     }
 
     /// <summary>
-    /// The longest text <c>search_free_text</c> passes on: a question or a few key words, not a
+    /// The longest text <c>staffing_resource_free_text_search</c> passes on: a question or a few key words, not a
     /// document.  <c>FREETEXT</c> itself takes up to 4,000 characters.
     /// </summary>
     private const int FreeTextMaxLength = 200;

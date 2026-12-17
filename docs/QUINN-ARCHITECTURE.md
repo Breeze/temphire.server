@@ -110,9 +110,9 @@ C4Component
     Component(mcp, "MCP server at /mcp", "MCP C# SDK, streamable HTTP, stateless", "McpAccessRules: Editor or Reader to call tools; update tools listed and callable for editors only")
     %% The empty, invisible cells (gap...) leave room, so that no line runs through a box
     Component(gapTools, "", "", "")
-    Component(read, "Read tools", "StaffingTools, EF Core LINQ", "search_staffing_resources, get_staffing_resource, list_skills, rate_statistics, count_by_location, search_work_history, search_free_text")
-    Component(write, "Address update tools", "StaffingResourceChoiceTools, AddressUpdateTools, McpUserInput", "choose_staffing_resource first (the user picks or confirms the person), then complete_address, choose_address_to_update, update_staffing_resource_address; the user picks and confirms by elicitation")
-    Component(writePhone, "Phone number update tools", "PhoneNumberUpdateTools, PhoneNumberFormatter", "After choose_staffing_resource: format_phone_number, choose_phone_number_to_update, update_staffing_resource_phone_number; the new number checked with the phone number rules and written as (206) 555-1234 first")
+    Component(read, "Read tools", "StaffingResourceTools, EF Core LINQ", "staffing_resource_search, staffing_resource_get, staffing_resource_list_skills, staffing_resource_rate_statistics, staffing_resource_count_by_location, staffing_resource_search_work_history, staffing_resource_free_text_search")
+    Component(write, "Address update tools", "StaffingResourceChoiceTools, AddressUpdateTools, McpUserInput", "staffing_resource_choose first (the user picks or confirms the person), then complete_address, staffing_resource_choose_address, staffing_resource_update_address; the user picks and confirms by elicitation")
+    Component(writePhone, "Phone number update tools", "PhoneNumberUpdateTools, PhoneNumberFormatter", "After staffing_resource_choose: format_phone_number, staffing_resource_choose_phone_number, staffing_resource_update_phone_number; the new number checked with the phone number rules and written as (206) 555-1234 first")
     Component(gapData, "", "", "")
     Component(dbctx, "Tenant-filtered data access", "TempHireDbContext", "Global query filter on the token's tenant")
     Component(save, "Save interceptor", "TempHirePersistenceManager", "Editor check, audit, row version, validation, as for any client save; phone numbers as (206) 555-1234")
@@ -195,7 +195,7 @@ sequenceDiagram
   participant Q as QuinnAgent
   participant L as Language<br/>model
   participant M as MCP server<br/>/mcp
-  participant T as StaffingTools
+  participant T as StaffingResourceTools
   participant D as TempHire<br/>DbContext
 
   U->>C: Who knows SQL?
@@ -206,7 +206,7 @@ sequenceDiagram
   M->>M: Token for /mcp?<br/>Tools for the role
   M-->>Q: The tools for<br/>the user's role
   Q->>L: System prompt,<br/>conversation, tools
-  L-->>Q: search_staffing_resources<br/>(skill: SQL)
+  L-->>Q: staffing_resource_search<br/>(skill: SQL)
   Q->>M: tools/call<br/>(user's token)
   M->>M: Editor or Reader?
   M->>T: Search by skill
@@ -237,13 +237,13 @@ sequenceDiagram
 *"Change Ann Lee's home address to 908 W Capital Way, Tacoma"*, asked by an editor.  The budget
 check, the connection and the token checks are as in the question above (steps 3 and 5-7) and
 left out here, and so is each tool result going back to the model; for an editor the tool list
-includes `choose_staffing_resource`, the three address update tools and the three phone number
-update tools.  Every change starts with `choose_staffing_resource`: several people of that name,
+includes `staffing_resource_choose`, the three address update tools and the three phone number
+update tools.  Every change starts with `staffing_resource_choose`: several people of that name,
 and the user picks one; one who matches only part of the name (*Nancy*), and the user confirms
 them; a full name that fits one person, as here, asks nothing.  Only then does Quinn ask for the
 new address or number, if the user hasn't given it.  A phone number change goes much the same way,
 but after the person comes `format_phone_number`, which checks and formats the new number in the
-server, with no call to Photon; only a valid number goes on to `choose_phone_number_to_update`,
+server, with no call to Photon; only a valid number goes on to `staffing_resource_choose_phone_number`,
 which asks the user which phone number if needed.
 
 ```mermaid
@@ -262,7 +262,7 @@ sequenceDiagram
   C->>A: POST api/agent/chat<br/>(user's token)
   A->>Q: Ask
   Q->>L: System prompt,<br/>conversation, tools
-  L-->>Q: choose_staffing_resource<br/>(Ann Lee)
+  L-->>Q: staffing_resource_choose<br/>(Ann Lee)
   Q->>W: tools/call
   Note over W: StaffingResourceChoiceTools.<br/>One person of that full name:<br/>no question
   W-->>Q: The person's id
@@ -272,7 +272,7 @@ sequenceDiagram
   P-->>W: One match<br/>(several: the user picks)
   Note over W: No house number or ZIP code<br/>from Photon: the typed ones<br/>(the ZIP code if in the same state)
   W-->>Q: The completed address
-  L-->>Q: choose_address_to_update
+  L-->>Q: staffing_resource_choose_address
   Q->>W: tools/call
   Note over W: One home address: no question.<br/>None named, or several: the user picks, as below
   W-->>Q: The address id
@@ -299,7 +299,7 @@ sequenceDiagram
 ```
 
 - **Steps 8-12: the new address before the address to change.**  `complete_address` comes before
-  `choose_address_to_update`, as `format_phone_number` does for phone numbers: an address Photon
+  `staffing_resource_choose_address`, as `format_phone_number` does for phone numbers: an address Photon
   can't complete, or a Photon that is down, ends the change before the user has picked which
   address.
 - **Steps 11-12: Photon's gaps are filled from what the user typed.**  OpenStreetMap's U.S. house

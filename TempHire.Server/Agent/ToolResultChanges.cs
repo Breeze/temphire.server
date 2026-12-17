@@ -5,7 +5,7 @@ namespace TempHire.Server.Agent;
 
 /// <summary>
 /// What the tools of an answer saved: the entities a tool reports in its result under
-/// <c>changed</c>, such as the address <c>update_staffing_resource_address</c> updated.  Quinn's
+/// <c>changed</c>, such as the address <c>staffing_resource_update_address</c> updated.  Quinn's
 /// stream sends them to the client, which refreshes what it shows of them, as after a save of its
 /// own, and keeps each change's summary with the answer.
 ///
