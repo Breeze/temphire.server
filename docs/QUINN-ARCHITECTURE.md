@@ -110,7 +110,7 @@ C4Component
     Component(mcp, "MCP server at /mcp", "MCP C# SDK, streamable HTTP, stateless", "McpAccessRules: Editor or Reader to call tools; update tools listed and callable for editors only")
     %% The empty, invisible cells (gap...) leave room, so that no line runs through a box
     Component(gapTools, "", "", "")
-    Component(read, "Read tools", "StaffingTools, EF Core LINQ", "search_staffing_resources, get_staffing_resource, list_skills, rate_statistics, count_by_location, search_work_history")
+    Component(read, "Read tools", "StaffingTools, EF Core LINQ", "search_staffing_resources, get_staffing_resource, list_skills, rate_statistics, count_by_location, search_work_history, search_free_text")
     Component(write, "Address update tools", "StaffingResourceChoiceTools, AddressUpdateTools, McpUserInput", "choose_staffing_resource first (the user picks or confirms the person), then complete_address, choose_address_to_update, update_staffing_resource_address; the user picks and confirms by elicitation")
     Component(writePhone, "Phone number update tools", "PhoneNumberUpdateTools, PhoneNumberFormatter", "After choose_staffing_resource: format_phone_number, choose_phone_number_to_update, update_staffing_resource_phone_number; the new number checked with the phone number rules and written as (206) 555-1234 first")
     Component(gapData, "", "", "")

@@ -7,8 +7,9 @@ using TempHire.Model.SampleData;
 namespace TempHire.Model;
 
 /// <summary>
-/// Brings both databases up to the current schema with EF Core migrations, then seeds them.
-/// Runs once when the server starts.
+/// Brings both databases up to the current schema with EF Core migrations, creates the full-text
+/// indexes if the server searches with Full-Text Search (<see cref="FullTextIndexes"/>), then seeds
+/// the databases.  Runs once when the server starts.
 ///
 /// <para>
 /// <b>Not how a production application does it.</b>  Migrating on startup means every instance
@@ -21,9 +22,17 @@ namespace TempHire.Model;
 /// </summary>
 public static class DatabaseSetup
 {
-    public static void Prepare(TempHireDbContext context, TempHireIdentityDbContext identityContext, ILogger logger)
+    /// <param name="fullTextSearch">
+    /// Whether Quinn's free-text search uses SQL Server Full-Text Search (the server's
+    /// <c>FreeTextSearch:UseFullTextSearch</c> setting), which needs the full-text indexes.
+    /// </param>
+    public static void Prepare(TempHireDbContext context, TempHireIdentityDbContext identityContext, bool fullTextSearch, ILogger logger)
     {
         Migrate(context.Database, "TempHire", logger);
+        if (fullTextSearch)
+        {
+            FullTextIndexes.EnsureCreated(context.Database, logger);
+        }
         Migrate(identityContext.Database, "TempHireIdentity", logger);
         SampleDataProvider.Initialize(context, identityContext);
     }

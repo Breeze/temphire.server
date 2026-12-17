@@ -52,6 +52,7 @@ components, the flow of a question and of a change, and why it is built that way
 - [Address completion](#address-completion)
 - [The database schema](#the-database-schema)
 - [Using a different database](#using-a-different-database)
+  - [Full-Text Search (optional)](#full-text-search-optional)
 - [Configuration](#configuration)
 - [Layout](#layout)
 - [Working on it with an AI assistant](#working-on-it-with-an-ai-assistant)
@@ -65,7 +66,9 @@ components, the flow of a question and of a change, and why it is built that way
 - [.NET SDK](https://dotnet.microsoft.com/download) — the 10.0 SDK or later
 - SQL Server **LocalDB** (ships with the Visual Studio "Data storage and processing" workload and
   with [SQL Server Express](https://www.microsoft.com/sql-server/sql-server-downloads)), or any
-  SQL Server instance — see [Using a different database](#using-a-different-database)
+  SQL Server instance — see [Using a different database](#using-a-different-database).  An
+  instance with Full-Text Search gives Quinn a better search of the people's summaries and past
+  jobs; see [Full-Text Search (optional)](#full-text-search-optional)
 - For Quinn, one of: [Ollama](https://ollama.com) with the `qwen3:4b-instruct` model, the default
   (see [Setting up Ollama](#setting-up-ollama)); or an Anthropic API key for Claude (see
   [Setting up Claude](#setting-up-claude)).  The rest of the app works without either; Quinn then
@@ -217,8 +220,13 @@ Without the certificates the server stops at startup and says which setting is m
 dotnet test
 ```
 
-`TempHire.Server.Tests` has about 300 tests, most against an in-memory SQLite database, so they run
-real SQL and need no SQL Server:
+`TempHire.Server.Tests` has about 390 tests, most against an in-memory SQLite database, so they run
+real SQL and need no SQL Server.  `FreeTextSearchTests` need Full-Text Search, so they run on SQL
+Server: the local default instance, or the one in the `TEMPHIRE_TEST_SQLSERVER` environment
+variable (a connection string without a database).  Each test class creates a database of its own
+with the migrations and the full-text indexes, and drops it afterwards; without such a server,
+those tests are skipped and say why.  The keyword search, the default, is tested on SQLite
+(`KeywordSearchTests`).
 
 | Tests | What they cover |
 |---|---|
@@ -237,6 +245,8 @@ real SQL and need no SQL Server:
 | `AddressUpdateToolsTests` | Changing an address through the MCP tools, with an MCP client over HTTP and a stand-in for the user: which address, completing the new one (with the house number and ZIP code Photon lacks), and the save only after the user confirms, through the save interceptor; another resource's or company's address, a change that breaks the rules, a reader, and an answer the tool never asked for change nothing |
 | `PhoneNumberUpdateToolsTests` | Changing a phone number through the MCP tools, the same way: checking and formatting the new number with the phone number rules, which phone number (never asked for an invalid number), and the save only after the user confirms; an invalid number (not formatted into a valid one), another resource's or company's phone number, and a reader change nothing |
 | `ToolResultChangesTests` | What the tools of an answer saved, read from their results for the client to refresh and to keep with the answer, and only what a result reports under `changed` |
+| `FreeTextSearchTests` | Quinn's `search_free_text` with Full-Text Search, on SQL Server: a word in a summary or only in a job description (and which job), a whole question, other forms of a word, better matches first, nothing from another company, and that the result says it searched with Full-Text Search |
+| `KeywordSearchTests` | Quinn's `search_free_text` with Full-Text Search off, the default: the same questions with the keyword search, a summary and a job counting together, common words and `LIKE` wildcards finding nobody, how the text is cut into words, and that the result says it searched by keyword and may miss people |
 | `QuinnQuestionsTests` | The questions Quinn's answer waits on: only the user asked can answer, once, with one of the choices offered; a question whose answer stream ends is cancelled |
 | `QuinnAgentTests` | Quinn's answer stream over HTTP, with a scripted model and the real tool loop, MCP client and MCP server: a change confirmed after the first token expired is saved with the answer's token, each change is reported before the next question, Quinn is told the user's date, text after a tool call starts a new paragraph, a timeout is reported as an error, and an MCP endpoint that can't be reached isn't blamed on Ollama; and, with the real Claude client on scripted responses, what a stopped, failed or finished answer is charged |
 | `UserTimeZoneTests` | The user's date today, from the time zone the client sends: either side of midnight, daylight saving time, and the UTC date for a name that is missing, unknown or not an IANA name |
@@ -250,7 +260,7 @@ real SQL and need no SQL Server:
 
 Quinn answers questions about the signed-in user's company's staffing data, in plain language:
 *Who knows SQL?*, *How many people do we have in each state?*, *Who has worked as a project
-manager?*  The clients show Quinn in a chat pane, and link the people Quinn mentions to their
+manager?*, *Who speaks French?*  The clients show Quinn in a chat pane, and link the people Quinn mentions to their
 records.
 
 Ask Quinn about their name, and they tell you where it comes from: *Punch*, the drink, is named
@@ -293,9 +303,24 @@ client ──POST /api/agent/chat──► AgentController ──► QuinnAgent 
 - **The MCP server** (`TempHire.Server/Mcp/`) uses the
   [MCP C# SDK](https://github.com/modelcontextprotocol/csharp-sdk) and is mapped at `/mcp` with
   `RequireAuthorization()`.  Its tools in `StaffingTools` are read-only: search people by name,
-  skill or location, one person's details, skills, rate statistics, counts by location, and work
-  history.  They query with **EF Core LINQ, not SQL**, through the same `TempHireDbContext` as
-  Breeze, so the tenant filter applies to them as to everything else.  The tools in
+  skill or location, one person's details, skills, rate statistics, counts by location, work
+  history, and words in the free text (summaries and job descriptions: languages, degrees,
+  certifications).  That last one, `search_free_text`, takes the model's text ("speaks French")
+  and picks one of two searches (`Mcp/FreeTextSearch/`) from the configuration; see
+  [Full-Text Search (optional)](#full-text-search-optional).  By default, a ranked keyword search
+  (`KeywordSearch`): the text's words, without common ones and simple endings, each looked for with
+  `LIKE` in `StaffingResources.Summary` and `WorkExperienceItems.Description`, scoring a point per
+  word found.  With Full-Text Search on, the text goes whole to `FREETEXTTABLE` over full-text
+  indexes on those columns (`FullTextSearch`), which matches the forms of each word ("speak" also
+  finds "speaks") and ranks the matches; SQL Server adds a change to the indexes in the background,
+  so a summary saved a moment ago may not be found yet.  Either way the best matches come first,
+  and the result says which search ran (`searchStrategy`, and a note for the model).  Quinn tells
+  the user the first time in a conversation; after a keyword search, that the database has no
+  full-text search, so the answer may miss people, and that a SQL Server with Full-Text Search
+  gives better answers.  The tools query with **EF Core LINQ, not SQL**, through the same
+  `TempHireDbContext` as Breeze, so the tenant filter applies to them as to everything else.  The
+  one piece of SQL, `FREETEXTTABLE`, only returns keys and ranks; the tool joins them in LINQ to
+  the entity sets, which the filter limits.  The tools in
   `AddressUpdateTools` and `PhoneNumberUpdateTools`, after `StaffingResourceChoiceTools` has settled
   whose, let an editor change an existing address or phone number, and nothing else; see
   [Changing an address through Quinn](#changing-an-address-through-quinn) and
@@ -1172,6 +1197,14 @@ re-created**, losing its data.
 > or an idempotent SQL script run by the release pipeline.  And it never drops a database it cannot
 > migrate.  For a sample whose data is all seed data, both are fine.
 
+**The full-text indexes** for Quinn's `search_free_text` are not in a migration: they exist only
+with [Full-Text Search](#full-text-search-optional) on, and a migration runs once per database, so
+one that skipped them would never create them once the setting was turned on.  With the setting
+on, `FullTextIndexes` (`TempHire.Model/FullTextIndexes.cs`) creates whatever is missing at every
+start, after the migrations, as SQL: EF Core's model has no full-text indexes.  A migration that
+changes `StaffingResources.Summary`, `WorkExperienceItems.Description` or either table's primary
+key has to drop that index first; the next start creates it again.
+
 **After changing an entity**, add a migration.  `dotnet-ef` is a local tool of the repository
 (`dotnet-tools.json`), with the same version as the EF Core packages:
 
@@ -1233,17 +1266,59 @@ it is still around.
 
 ## Using a different database
 
-The server targets SQL Server through `Microsoft.EntityFrameworkCore.SqlServer`. To point at a real
-instance instead of LocalDB, change the two connection strings in
-`TempHire.Server/appsettings.json`.
+The server targets SQL Server through `Microsoft.EntityFrameworkCore.SqlServer`, by default
+LocalDB. To point at a real instance instead, change the two connection strings in
+`TempHire.Server/appsettings.json` (or, per client, in its `server.appsettings.json`).  The
+databases start out with the sample data on a new instance; nothing is copied from the old one.
 
 To move to another provider, swap the package in `TempHire.Model.csproj` and the three
 `options.UseSqlServer(...)` calls in `Program.cs`. What else in the model is SQL Server-specific:
-`[Column(TypeName = "decimal(18,2)")]` on `Rate.Amount`, and in `TempHireDbContext` the SQL of two
-[database constraints](#database-constraints), which has a SQLite version for the tests.
+`[Column(TypeName = "decimal(18,2)")]` on `Rate.Amount`, in `TempHireDbContext` the SQL of two
+[database constraints](#database-constraints), which has a SQLite version for the tests, and Quinn's
+`search_free_text` with Full-Text Search on (`FREETEXTTABLE`, and the indexes of
+`FullTextIndexes`); the keyword search, the default, works on any provider.
 
 The migrations in `TempHire.Model/Migrations/` and `TempHire.Server/Migrations/` are generated for SQL Server; after switching
 provider, delete them and add a new initial migration (see [The database schema](#the-database-schema)).
+
+### Full-Text Search (optional)
+
+Quinn's `search_free_text` finds people by what their summaries and past jobs say: languages,
+degrees, certifications.  How it searches depends on one setting:
+
+```jsonc
+"FreeTextSearch": {
+  "UseFullTextSearch": false
+}
+```
+
+- **Off, the default**: a ranked keyword search, which works on any SQL Server, LocalDB included.
+  It looks for the words of the question, without common words and simple endings ("speaks" and
+  "speak" both find "speaks"), and ranks people by how many it finds.  It misses other forms of a
+  word ("spoke"), and can match a word inside another.  The first time Quinn searches this way in a
+  conversation, they tell the user that the database doesn't support full-text search, so the
+  answer may not be as good, and that a full SQL Server instance with Full-Text Search installed
+  gives better answers.
+- **On**: SQL Server Full-Text Search (`FREETEXTTABLE`), which matches the forms of each word and
+  ranks the matches by relevance.  The server creates the full-text catalog and indexes at startup,
+  after the migrations, if they are missing (`FullTextIndexes`), so the setting can be turned on
+  for an existing database.  On an instance without Full-Text Search, the server stops at startup
+  and says so.  The first time Quinn searches this way in a conversation, they tell the user that
+  they used SQL Server's full-text search.
+
+Which instances have Full-Text Search: SQL Server Developer, Standard and Enterprise Editions, with
+the "Full-Text and Semantic Extractions for Search" feature checked in setup; **SQL Server 2025
+Express**, which includes what used to be Express with Advanced Services; and, before 2025, SQL
+Server Express *with Advanced Services* only.  LocalDB never has it, nor does the default Linux
+container image (`mssql/server`) without the `mssql-server-fts` package.  To check an instance:
+`SELECT SERVERPROPERTY('IsFullTextInstalled')` returns 1.
+
+To turn it on, point the connection strings at such an instance and set the option, in
+`appsettings.json`, a client's `server.appsettings.json`, or on the command line:
+
+```
+dotnet run --project TempHire.Server -- --FreeTextSearch:UseFullTextSearch=true
+```
 
 ## Configuration
 
@@ -1254,6 +1329,7 @@ provider, delete them and add a new initial migration (see [The database schema]
 | `OAuth:SigningCertificate`, `OAuth:EncryptionCertificate` (`Path`, `Password`) | secret store or environment | OpenIddict's token keys, as PFX files.  **Required outside Development**, where the server won't start without them; in Development it uses development certificates in the current user's store instead.  Self-signed is fine; the signing key needs DigitalSignature, the encryption key KeyEncipherment (`Auth/OAuthCertificates.cs`) |
 | `OAuth:Origins` | `appsettings.json` (optional) | The server's public origins, which name the token audiences; defaults to the URLs it listens on.  Set it behind a proxy |
 | `AllowedClientOrigins` | `appsettings.json` | CORS allow-list for the client's dev server, and where the app's OAuth redirect URIs may point |
+| `FreeTextSearch:UseFullTextSearch` | `appsettings.json` | `false` (default): Quinn's `search_free_text` searches by keyword, on any SQL Server.  `true`: SQL Server Full-Text Search, on an instance that has it; see [Full-Text Search (optional)](#full-text-search-optional) |
 | `AddressSuggestions:BaseUrl` | `appsettings.json` | The Photon server for [address completion](#address-completion); komoot's public one by default |
 | `Agent:Provider` | `appsettings.json`, or user secrets via `Set-ClaudeApiKey.ps1` | `Ollama` (default) or `Claude` |
 | `Agent:Ollama:*`, `Agent:Claude:Model` | `appsettings.json` | Endpoint, model names, and Ollama's context window (`ContextLength`); see [Ollama or Claude](#ollama-or-claude) |
@@ -1277,6 +1353,7 @@ temphire.server/
 │   ├── Projections/           # ← DomainModel/Projections/
 │   ├── SampleData/            # ← DomainServices/SampleData/, plus generated people
 │   ├── DatabaseSetup.cs       # migrates and seeds on startup
+│   ├── FullTextIndexes.cs     # the full-text indexes, created on startup with Full-Text Search on
 │   ├── TempHireDbContext.cs   # the staffing data, tenant filters
 │   └── UniqueValueSwaps.cs    # lets rows trade unique values in one save
 ├── TempHire.Server/
@@ -1294,7 +1371,7 @@ temphire.server/
 │   ├── Agent/                 # Quinn: persona, chat client factory, agent
 │   │   └── Usage/             # budgets: quota rules, usage table and its DbContext, store
 │   ├── Migrations/QuinnUsage/ # the usage table's migrations
-│   ├── Mcp/                   # MCP server tools: StaffingTools (read), AddressUpdateTools, PhoneNumberUpdateTools (editors)
+│   ├── Mcp/                   # MCP server tools: StaffingTools (read), AddressUpdateTools, PhoneNumberUpdateTools (editors); FreeTextSearch/ (search_free_text's keyword and full-text searches)
 │   ├── PhoneNumbers/          # PhoneNumberFormatter: (206) 555-1234, for the save and Quinn
 │   ├── Persistence/
 │   │   ├── TempHirePersistenceManager.cs   # ← DomainModel/SaveInterceptor.cs
