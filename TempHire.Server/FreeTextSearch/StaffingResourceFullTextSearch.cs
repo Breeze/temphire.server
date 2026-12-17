@@ -1,12 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using TempHire.Model;
 
-namespace TempHire.Server.Mcp.FreeTextSearch;
+namespace TempHire.Server.FreeTextSearch;
 
 /// <summary>
-/// SQL Server Full-Text Search, through <c>FREETEXTTABLE</c> and the full-text indexes that
-/// <c>FullTextIndexes</c> creates at startup when <see cref="FreeTextSearchOptions.UseFullTextSearch"/>
-/// is on.
+/// The staffing resources' free text searched with SQL Server Full-Text Search, through
+/// <c>FREETEXTTABLE</c> and the full-text indexes that <c>FullTextIndexes</c> creates at startup when
+/// <see cref="FreeTextSearchOptions.UseFullTextSearch"/> is on (Program.cs registers this class then).
 ///
 /// <para>
 /// The whole text goes to SQL Server, which breaks it into words, leaves out the noise words,
@@ -16,7 +16,7 @@ namespace TempHire.Server.Mcp.FreeTextSearch;
 /// indexes follow changes in the background, so a summary saved a moment ago may not be found yet.
 /// </para>
 /// </summary>
-public sealed class FullTextSearch(TempHireDbContext db) : IFreeTextSearch
+public sealed class StaffingResourceFullTextSearch(TempHireDbContext db) : IStaffingResourceFreeTextSearch
 {
     private readonly TempHireDbContext _db = db;
 
@@ -25,7 +25,7 @@ public sealed class FullTextSearch(TempHireDbContext db) : IFreeTextSearch
     public string Note =>
         "Searched with SQL Server Full-Text Search: other forms of each word count too, and the best matches come first.";
 
-    public async Task<FreeTextMatches> FindAsync(string text, CancellationToken cancellationToken)
+    public async Task<StaffingResourceTextMatches> FindAsync(string text, CancellationToken cancellationToken)
     {
         var summaryScores = await _db.StaffingResources.AsNoTracking()
             .Join(_db.Database.SqlQuery<FreeTextRank>(
@@ -39,7 +39,7 @@ public sealed class FullTextSearch(TempHireDbContext db) : IFreeTextSearch
                 w => w.Id, hit => hit.Id, (w, hit) => new JobMatch(w.Id, w.StaffingResourceId, hit.Rank))
             .ToListAsync(cancellationToken);
 
-        return new FreeTextMatches(summaryScores, jobs);
+        return new StaffingResourceTextMatches(summaryScores, jobs);
     }
 
     /// <summary>A row of <c>FREETEXTTABLE</c>: the key of a matching row, and how well it matches.</summary>

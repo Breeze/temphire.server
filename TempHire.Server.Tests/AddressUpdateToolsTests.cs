@@ -46,7 +46,7 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
     {
         var (resource, address, _) = _db.StoreValidResource();
 
-        var result = await CallAsync("choose_address_to_update", new { staffingResourceId = resource.Id });
+        var result = await CallAsync("staffing_resource_choose_address", new { staffingResourceId = resource.Id });
 
         Assert.True(result.GetProperty("chosen").GetBoolean());
         Assert.Equal(address.Id, result.GetProperty("addressId").GetGuid());
@@ -62,7 +62,7 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
         _db.Store(work);
         _user = question => Choose(question, work.Id.ToString());
 
-        var result = await CallAsync("choose_address_to_update", new { staffingResourceId = resource.Id });
+        var result = await CallAsync("staffing_resource_choose_address", new { staffingResourceId = resource.Id });
 
         Assert.Equal(work.Id, result.GetProperty("addressId").GetGuid());
         var choices = Choices(Assert.Single(_asked));
@@ -77,7 +77,7 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
         var work = Work(resource.Id);
         _db.Store(work);
 
-        var result = await CallAsync("choose_address_to_update", new { staffingResourceId = resource.Id, addressType = "work" });
+        var result = await CallAsync("staffing_resource_choose_address", new { staffingResourceId = resource.Id, addressType = "work" });
 
         Assert.Equal(work.Id, result.GetProperty("addressId").GetGuid());
         Assert.Empty(_asked);
@@ -90,7 +90,7 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
         _db.Store(Work(resource.Id));
         _user = _ => new ElicitResult { Action = "cancel" };
 
-        var result = await CallAsync("choose_address_to_update", new { staffingResourceId = resource.Id });
+        var result = await CallAsync("staffing_resource_choose_address", new { staffingResourceId = resource.Id });
 
         Assert.False(result.GetProperty("chosen").GetBoolean());
         Assert.Single(_asked);
@@ -107,7 +107,7 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
         _db.Store(new Tenant { Id = other, Name = "Other", EmailDomain = "other.test" });
         _db.StoreFor(other, resource, address);
 
-        var result = await CallAsync("choose_address_to_update", new { staffingResourceId = resource.Id });
+        var result = await CallAsync("staffing_resource_choose_address", new { staffingResourceId = resource.Id });
 
         Assert.False(result.GetProperty("chosen").GetBoolean());
         Assert.Contains("No staffing resource", result.GetProperty("message").GetString());
@@ -115,13 +115,13 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
 
     /// <summary>A model that made up the id is told to look the person up, not that they don't exist.</summary>
     [Theory]
-    [InlineData("choose_address_to_update")]
-    [InlineData("update_staffing_resource_address")]
+    [InlineData("staffing_resource_choose_address")]
+    [InlineData("staffing_resource_update_address")]
     public async Task An_unknown_resource_id_says_how_to_go_on(string tool)
     {
         var (_, address, _) = _db.StoreValidResource();
 
-        object arguments = tool == "choose_address_to_update"
+        object arguments = tool == "staffing_resource_choose_address"
             ? new { staffingResourceId = Guid.NewGuid() }
             : new
             {
@@ -130,7 +130,7 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
             };
         var result = await CallAsync(tool, arguments);
 
-        Assert.Contains("choose_staffing_resource", result.GetProperty("message").GetString());
+        Assert.Contains("staffing_resource_choose", result.GetProperty("message").GetString());
         Assert.Empty(_asked);
         Assert.Equal("1 Main St", _db.Load<Address>(address.Id).Address1);
     }
@@ -239,7 +239,7 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
         var (resource, address, _) = _db.StoreValidResource();
         _user = _ => new ElicitResult { Action = "accept", Content = new Dictionary<string, JsonElement>() };
 
-        var result = await CallAsync("update_staffing_resource_address", Change(resource.Id, address.Id));
+        var result = await CallAsync("staffing_resource_update_address", Change(resource.Id, address.Id));
 
         Assert.True(result.GetProperty("updated").GetBoolean());
         var changed = Assert.Single(result.GetProperty("changed").EnumerateArray());
@@ -269,7 +269,7 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
         var (resource, address, _) = _db.StoreValidResource();
         _user = _ => new ElicitResult { Action = "cancel" };
 
-        var result = await CallAsync("update_staffing_resource_address", Change(resource.Id, address.Id));
+        var result = await CallAsync("staffing_resource_update_address", Change(resource.Id, address.Id));
 
         Assert.False(result.GetProperty("updated").GetBoolean());
         Assert.False(result.TryGetProperty("changed", out _));
@@ -283,7 +283,7 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
         var (resource, _, _) = _db.StoreValidResource();
         var (_, othersAddress, _) = _db.StoreValidResource();
 
-        var result = await CallAsync("update_staffing_resource_address", Change(resource.Id, othersAddress.Id));
+        var result = await CallAsync("staffing_resource_update_address", Change(resource.Id, othersAddress.Id));
 
         Assert.False(result.GetProperty("updated").GetBoolean());
         Assert.Contains("isn't one of Ann Lee's", result.GetProperty("message").GetString());
@@ -303,7 +303,7 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
         theirAddress.TenantId = other;
         _db.StoreFor(other, theirs, theirAddress);
 
-        var result = await CallAsync("update_staffing_resource_address", Change(resource.Id, theirAddress.Id));
+        var result = await CallAsync("staffing_resource_update_address", Change(resource.Id, theirAddress.Id));
 
         Assert.Contains("No address with that id", result.GetProperty("message").GetString());
         Assert.Empty(_asked);
@@ -314,7 +314,7 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
     {
         var (resource, address, _) = _db.StoreValidResource();
 
-        var result = await CallAsync("update_staffing_resource_address",
+        var result = await CallAsync("staffing_resource_update_address",
             new { staffingResourceId = resource.Id, addressId = address.Id, address1 = "200 Pine St", city = "Portland", state = "OR", zipcode = "972" });
 
         Assert.False(result.GetProperty("updated").GetBoolean());
@@ -334,7 +334,7 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
         http.DefaultRequestHeaders.Add(SignedInAs.RoleHeader, TempHireRoles.Editor);
         http.DefaultRequestHeaders.Add("MCP-Protocol-Version", "2026-07-28");
         http.DefaultRequestHeaders.Add("Mcp-Method", "tools/call");
-        http.DefaultRequestHeaders.Add("Mcp-Name", "update_staffing_resource_address");
+        http.DefaultRequestHeaders.Add("Mcp-Name", "staffing_resource_update_address");
         http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
         http.DefaultRequestHeaders.Accept.ParseAdd("text/event-stream");
 
@@ -345,7 +345,7 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
             method = "tools/call",
             @params = new
             {
-                name = "update_staffing_resource_address",
+                name = "staffing_resource_update_address",
                 arguments = Change(resource.Id, address.Id),
                 inputResponses = new Dictionary<string, object> { ["confirm"] = new { action = "accept", content = new { } } },
                 _meta = new Dictionary<string, object>
@@ -373,10 +373,10 @@ public sealed class AddressUpdateToolsTests : EditingToolsTestHost
         await using var client = await ConnectAsync(TempHireRoles.Reader);
 
         var tools = await client.ListToolsAsync();
-        Assert.Contains(tools, t => t.Name == "get_staffing_resource");
+        Assert.Contains(tools, t => t.Name == "staffing_resource_get");
         Assert.DoesNotContain(tools, t => AddressUpdateTools.Names.Contains(t.Name));
 
-        var result = await client.CallToolAsync("update_staffing_resource_address",
+        var result = await client.CallToolAsync("staffing_resource_update_address",
             ToArguments(Change(resource.Id, address.Id)));
         Assert.True(result.IsError);
         Assert.Contains("only editors", ((TextContentBlock)result.Content[0]).Text);

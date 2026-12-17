@@ -17,6 +17,7 @@ using TempHire.Model;
 using TempHire.Model.Identity;
 using TempHire.Server.Addresses;
 using TempHire.Server.Auth;
+using TempHire.Server.FreeTextSearch;
 using TempHire.Server.Mcp;
 using TempHire.Server.Validation;
 using Xunit;
@@ -68,9 +69,11 @@ public abstract class EditingToolsTestHost : IAsyncLifetime
         // The MCP server as Program.cs sets it up.
         builder.Services.AddMemoryCache();
         builder.Services.AddSingleton<ChosenPeople>();
+        // The editing tools never search the free text; a stand-in for the search Program.cs picks.
+        builder.Services.AddScoped<IStaffingResourceFreeTextSearch, FakeStaffingResourceFreeTextSearch>();
         builder.Services.AddMcpServer()
             .WithHttpTransport(o => o.Stateless = true)
-            .WithTools<StaffingTools>()
+            .WithTools<StaffingResourceTools>()
             .WithTools<StaffingResourceChoiceTools>()
             .WithTools<AddressUpdateTools>()
             .WithTools<PhoneNumberUpdateTools>()

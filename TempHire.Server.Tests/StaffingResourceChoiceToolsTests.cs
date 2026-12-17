@@ -21,7 +21,7 @@ public sealed class StaffingResourceChoiceToolsTests : EditingToolsTestHost
         _db.Store(nancy, PrimaryAddress(nancy.Id));
         _user = _ => new ElicitResult { Action = "accept", Content = new Dictionary<string, JsonElement>() };
 
-        var result = await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+        var result = await CallAsync("staffing_resource_choose", new { name = "Nancy" });
 
         Assert.True(result.GetProperty("chosen").GetBoolean());
         Assert.Equal(nancy.Id, result.GetProperty("staffingResourceId").GetGuid());
@@ -37,7 +37,7 @@ public sealed class StaffingResourceChoiceToolsTests : EditingToolsTestHost
         _db.Store(Person("Nancy", "Davolio"));
         _user = _ => new ElicitResult { Action = "cancel" };
 
-        var result = await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+        var result = await CallAsync("staffing_resource_choose", new { name = "Nancy" });
 
         Assert.False(result.GetProperty("chosen").GetBoolean());
         Assert.False(result.TryGetProperty("staffingResourceId", out _));
@@ -52,7 +52,7 @@ public sealed class StaffingResourceChoiceToolsTests : EditingToolsTestHost
         _db.Store(davolio, smith, Person("Andrew", "Fuller"));
         _user = question => Choose(question, smith.Id.ToString());
 
-        var result = await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+        var result = await CallAsync("staffing_resource_choose", new { name = "Nancy" });
 
         Assert.Equal(smith.Id, result.GetProperty("staffingResourceId").GetGuid());
         var question = Assert.Single(_asked);
@@ -66,7 +66,7 @@ public sealed class StaffingResourceChoiceToolsTests : EditingToolsTestHost
         _db.Store(Person("Nancy", "Davolio"), Person("Nancy", "Smith"));
         _user = _ => new ElicitResult { Action = "cancel" };
 
-        var result = await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+        var result = await CallAsync("staffing_resource_choose", new { name = "Nancy" });
 
         Assert.False(result.GetProperty("chosen").GetBoolean());
         Assert.Single(_asked);
@@ -82,7 +82,7 @@ public sealed class StaffingResourceChoiceToolsTests : EditingToolsTestHost
         var nancy = Person("Nancy", "Davolio", "Lynn");
         _db.Store(nancy, Person("Nancy", "Davolion"));
 
-        var result = await CallAsync("choose_staffing_resource", new { name });
+        var result = await CallAsync("staffing_resource_choose", new { name });
 
         Assert.Equal(nancy.Id, result.GetProperty("staffingResourceId").GetGuid());
         Assert.Empty(_asked);
@@ -96,7 +96,7 @@ public sealed class StaffingResourceChoiceToolsTests : EditingToolsTestHost
         _db.Store(first, second, PrimaryAddress(second.Id));
         _user = question => Choose(question, second.Id.ToString());
 
-        var result = await CallAsync("choose_staffing_resource", new { name = "Nancy Davolio" });
+        var result = await CallAsync("staffing_resource_choose", new { name = "Nancy Davolio" });
 
         Assert.Equal(second.Id, result.GetProperty("staffingResourceId").GetGuid());
         Assert.Contains("Nancy Davolio (Seattle, WA)", Choices(Assert.Single(_asked)).Select(c => c.Title));
@@ -113,10 +113,10 @@ public sealed class StaffingResourceChoiceToolsTests : EditingToolsTestHost
         var smith = Person("Nancy", "Smith");
         _db.Store(davolio, smith);
         _user = question => Choose(question, smith.Id.ToString());
-        await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+        await CallAsync("staffing_resource_choose", new { name = "Nancy" });
         _user = _ => throw new InvalidOperationException("Asked again.");
 
-        var result = await CallAsync("choose_staffing_resource", new { name = " Nancy " });
+        var result = await CallAsync("staffing_resource_choose", new { name = " Nancy " });
 
         Assert.Equal(smith.Id, result.GetProperty("staffingResourceId").GetGuid());
         Assert.Single(_asked);
@@ -128,9 +128,9 @@ public sealed class StaffingResourceChoiceToolsTests : EditingToolsTestHost
         var nancy = Person("Nancy", "Davolio");
         _db.Store(nancy);
         _user = _ => new ElicitResult { Action = "accept", Content = new Dictionary<string, JsonElement>() };
-        await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+        await CallAsync("staffing_resource_choose", new { name = "Nancy" });
 
-        var result = await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+        var result = await CallAsync("staffing_resource_choose", new { name = "Nancy" });
 
         Assert.Equal(nancy.Id, result.GetProperty("staffingResourceId").GetGuid());
         Assert.Single(_asked);
@@ -141,9 +141,9 @@ public sealed class StaffingResourceChoiceToolsTests : EditingToolsTestHost
     {
         _db.Store(Person("Nancy", "Davolio"), Person("Nancy", "Smith"));
         _user = _ => new ElicitResult { Action = "cancel" };
-        await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+        await CallAsync("staffing_resource_choose", new { name = "Nancy" });
 
-        await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+        await CallAsync("staffing_resource_choose", new { name = "Nancy" });
 
         Assert.Equal(2, _asked.Count);
     }
@@ -158,15 +158,15 @@ public sealed class StaffingResourceChoiceToolsTests : EditingToolsTestHost
         _db.Store(smith);
         // "Nancy" matches Nancy Smith only; Ann Lee is the one whose address changes.
         _user = _ => new ElicitResult { Action = "accept", Content = new Dictionary<string, JsonElement>() };
-        await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+        await CallAsync("staffing_resource_choose", new { name = "Nancy" });
 
-        var updated = await CallAsync("update_staffing_resource_address", new
+        var updated = await CallAsync("staffing_resource_update_address", new
         {
             staffingResourceId = resource.Id, addressId = address.Id,
             address1 = "500 Pine St", city = "Seattle", state = "WA", zipcode = "98101"
         });
         Assert.True(updated.GetProperty("updated").GetBoolean());
-        await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+        await CallAsync("staffing_resource_choose", new { name = "Nancy" });
 
         Assert.Equal(3, _asked.Count);
     }
@@ -176,7 +176,7 @@ public sealed class StaffingResourceChoiceToolsTests : EditingToolsTestHost
     {
         _db.Store(Person("Andrew", "Fuller"));
 
-        var result = await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+        var result = await CallAsync("staffing_resource_choose", new { name = "Nancy" });
 
         Assert.False(result.GetProperty("chosen").GetBoolean());
         Assert.Contains("No staffing resource matches 'Nancy'", result.GetProperty("message").GetString());
@@ -188,7 +188,7 @@ public sealed class StaffingResourceChoiceToolsTests : EditingToolsTestHost
     {
         _db.Store([.. Enumerable.Range(0, StaffingResourceChoiceTools.MaxChoices + 1).Select(i => Person("Nancy", $"Smith{i:00}"))]);
 
-        var result = await CallAsync("choose_staffing_resource", new { name = "Nancy" });
+        var result = await CallAsync("staffing_resource_choose", new { name = "Nancy" });
 
         Assert.False(result.GetProperty("chosen").GetBoolean());
         Assert.Contains("full name", result.GetProperty("message").GetString());
@@ -204,7 +204,7 @@ public sealed class StaffingResourceChoiceToolsTests : EditingToolsTestHost
         _db.Store(new Tenant { Id = other, Name = "Other", EmailDomain = "other.test" });
         _db.StoreFor(other, nancy);
 
-        var result = await CallAsync("choose_staffing_resource", new { name = "Nancy Davolio" });
+        var result = await CallAsync("staffing_resource_choose", new { name = "Nancy Davolio" });
 
         Assert.False(result.GetProperty("chosen").GetBoolean());
         Assert.Empty(_asked);
@@ -216,8 +216,8 @@ public sealed class StaffingResourceChoiceToolsTests : EditingToolsTestHost
         _db.Store(Person("Nancy", "Davolio"));
         await using var client = await ConnectAsync(TempHireRoles.Reader);
 
-        Assert.DoesNotContain(await client.ListToolsAsync(), t => t.Name == "choose_staffing_resource");
-        var result = await client.CallToolAsync("choose_staffing_resource", ToArguments(new { name = "Nancy" }));
+        Assert.DoesNotContain(await client.ListToolsAsync(), t => t.Name == "staffing_resource_choose");
+        var result = await client.CallToolAsync("staffing_resource_choose", ToArguments(new { name = "Nancy" }));
         Assert.True(result.IsError);
         Assert.Empty(_asked);
     }

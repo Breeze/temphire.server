@@ -30,10 +30,10 @@ namespace TempHire.Server.Mcp;
 /// <list type="number">
 ///   <item><c>format_phone_number</c>: the new number, checked against the phone number rules and
 ///   formatted, or the rules it breaks.</item>
-///   <item><c>choose_phone_number_to_update</c>: which of the person's phone numbers.  It checks the
+///   <item><c>staffing_resource_choose_phone_number</c>: which of the person's phone numbers.  It checks the
 ///   new number again first, and asks nothing while it is invalid.  If the user named no phone
 ///   number type and the person has several, or named one the person doesn't have, the user picks one.</item>
-///   <item><c>update_staffing_resource_phone_number</c>: checks the change, shows the user the
+///   <item><c>staffing_resource_update_phone_number</c>: checks the change, shows the user the
 ///   current and the new number, and saves it only once the user confirms.</item>
 /// </list>
 /// <para>
@@ -56,7 +56,7 @@ public class PhoneNumberUpdateTools(
     /// <summary>The tools in this class: for editors only (see the MCP filters in Program.cs).</summary>
     public static readonly IReadOnlySet<string> Names = new HashSet<string>
     {
-        "choose_phone_number_to_update", "format_phone_number", "update_staffing_resource_phone_number"
+        "staffing_resource_choose_phone_number", "format_phone_number", "staffing_resource_update_phone_number"
     };
 
     private readonly TempHireDbContext _db = db;
@@ -69,7 +69,7 @@ public class PhoneNumberUpdateTools(
     // ------------------------------------------------------------------------------------------
 
     [McpServerTool(Name = "format_phone_number", Title = "Check and format a phone number", ReadOnly = true)]
-    [Description("Step 1 of changing a phone number (editors only), once choose_staffing_resource has returned " +
+    [Description("Step 1 of changing a phone number (editors only), once staffing_resource_choose has returned " +
                  "the person, and before choosing which phone number: checks the new number the " +
                  "user gave against the phone number rules (a U.S. number, area code included) and writes it the " +
                  "preferred way, e.g. '253.555.0147' becomes '(253) 555-0147'. Returns the formatted number, or the " +
@@ -81,7 +81,7 @@ public class PhoneNumberUpdateTools(
         CancellationToken cancellationToken = default) =>
         Run(server, context, _protection, _ => Task.FromResult(FormatNumber(context.User, number)));
 
-    [McpServerTool(Name = "choose_phone_number_to_update", Title = "Choose the phone number to update", ReadOnly = true)]
+    [McpServerTool(Name = "staffing_resource_choose_phone_number", Title = "Choose the phone number to update", ReadOnly = true)]
     [Description("Step 2 of changing a phone number (editors only), once format_phone_number has accepted the new " +
                  "number: which of a staffing resource's existing phone numbers to change. Pass the phone number type " +
                  "if the user named one (home, work, mobile...). If they named none and the person has several, or " +
@@ -90,13 +90,13 @@ public class PhoneNumberUpdateTools(
     public Task<object> ChoosePhoneNumberToUpdate(
         McpServer server,
         RequestContext<CallToolRequestParams> context,
-        [Description("The staffing resource's id, from choose_staffing_resource")] Guid staffingResourceId,
+        [Description("The staffing resource's id, from staffing_resource_choose")] Guid staffingResourceId,
         [Description("The new number, from format_phone_number")] string number,
         [Description("The phone number type the user named, e.g. 'home' or 'mobile'; leave out if they named none")] string phoneNumberType = null,
         CancellationToken cancellationToken = default) =>
         Run(server, context, _protection, input => ChoosePhoneNumberAsync(context.User, input, staffingResourceId, number, phoneNumberType, cancellationToken));
 
-    [McpServerTool(Name = "update_staffing_resource_phone_number", Title = "Update a staffing resource's phone number",
+    [McpServerTool(Name = "staffing_resource_update_phone_number", Title = "Update a staffing resource's phone number",
         ReadOnly = false, Destructive = true, Idempotent = true)]
     [Description("Step 3 of changing a phone number (editors only): changes one existing phone number of a staffing " +
                  "resource to the formatted number. Checks it, then the app shows the user the current and the new " +
@@ -106,8 +106,8 @@ public class PhoneNumberUpdateTools(
         McpServer server,
         RequestContext<CallToolRequestParams> context,
         [Description("The staffing resource's id")] Guid staffingResourceId,
-        [Description("The id of the phone number to change, from choose_phone_number_to_update")] Guid phoneNumberId,
-        [Description("The new number, from choose_phone_number_to_update")] string number,
+        [Description("The id of the phone number to change, from staffing_resource_choose_phone_number")] Guid phoneNumberId,
+        [Description("The new number, from staffing_resource_choose_phone_number")] string number,
         CancellationToken cancellationToken = default) =>
         Run(server, context, _protection, input => UpdatePhoneNumberAsync(
             context.User, input, new PhoneNumberChange(staffingResourceId, phoneNumberId, number), cancellationToken));
@@ -146,7 +146,7 @@ public class PhoneNumberUpdateTools(
         {
             valid = true,
             number = PhoneNumberFormatter.Format(text),
-            next = "Choose the phone number to change with choose_phone_number_to_update, with this number."
+            next = "Choose the phone number to change with staffing_resource_choose_phone_number, with this number."
         };
     }
 
@@ -250,7 +250,7 @@ public class PhoneNumberUpdateTools(
             phoneNumberType = chosen.TypeName,
             currentNumber = chosen.Number,
             newNumber = PhoneNumberFormatter.Format(newNumber),
-            next = "Update the phone number with update_staffing_resource_phone_number, with this id and newNumber."
+            next = "Update the phone number with staffing_resource_update_phone_number, with this id and newNumber."
         };
     }
 
@@ -306,7 +306,7 @@ public class PhoneNumberUpdateTools(
             {
                 updated = false,
                 message = $"That phone number isn't one of {resource.Name}'s. Nothing was changed. " +
-                          "Choose the phone number again with choose_phone_number_to_update."
+                          "Choose the phone number again with staffing_resource_choose_phone_number."
             };
         }
 
@@ -372,7 +372,7 @@ public class PhoneNumberUpdateTools(
             {
                 updated = false,
                 message = "Someone else changed or deleted this phone number meanwhile. Nothing was changed. " +
-                          "Start again with choose_phone_number_to_update."
+                          "Start again with staffing_resource_choose_phone_number."
             };
         }
 

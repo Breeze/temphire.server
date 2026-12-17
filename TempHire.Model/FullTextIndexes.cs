@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace TempHire.Model;
 
 /// <summary>
-/// The full-text indexes for Quinn's <c>search_free_text</c> with SQL Server Full-Text Search: each
+/// The full-text indexes for Quinn's <c>staffing_resource_free_text_search</c> with SQL Server Full-Text Search: each
 /// staffing resource's <c>Summary</c> and each job's <c>Description</c>, in one catalog, in English.
 /// Created at startup when the server's <c>FreeTextSearch:UseFullTextSearch</c> setting is on
 /// (<see cref="DatabaseSetup.Prepare"/>), after the migrations; without it, nothing here runs and the

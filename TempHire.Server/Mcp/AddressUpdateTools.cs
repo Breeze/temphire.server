@@ -29,9 +29,9 @@ namespace TempHire.Server.Mcp;
 ///   If several addresses match, the user picks one, or cancels and gives a corrected address.
 ///   First, like <c>format_phone_number</c>: an address that can't be completed, or an address
 ///   service that can't be reached, ends the change before the user picks which address.</item>
-///   <item><c>choose_address_to_update</c>: which of the person's addresses.  If the user named
+///   <item><c>staffing_resource_choose_address</c>: which of the person's addresses.  If the user named
 ///   none and the person has several, or named one the person doesn't have, the user picks one.</item>
-///   <item><c>update_staffing_resource_address</c>: checks the change, shows the user the
+///   <item><c>staffing_resource_update_address</c>: checks the change, shows the user the
 ///   current and the new address, and saves it only once the user confirms.</item>
 /// </list>
 /// <para>
@@ -72,7 +72,7 @@ public class AddressUpdateTools(
     /// <summary>The tools in this class: for editors only (see the MCP filters in Program.cs).</summary>
     public static readonly IReadOnlySet<string> Names = new HashSet<string>
     {
-        "choose_address_to_update", "complete_address", "update_staffing_resource_address"
+        "staffing_resource_choose_address", "complete_address", "staffing_resource_update_address"
     };
 
     private readonly TempHireDbContext _db = db;
@@ -85,7 +85,7 @@ public class AddressUpdateTools(
     // The tools, as MCP sees them
     // ------------------------------------------------------------------------------------------
 
-    [McpServerTool(Name = "choose_address_to_update", Title = "Choose the address to update", ReadOnly = true)]
+    [McpServerTool(Name = "staffing_resource_choose_address", Title = "Choose the address to update", ReadOnly = true)]
     [Description("Step 2 of changing an address (editors only), once complete_address has completed the new " +
                  "address: which of a staffing resource's existing " +
                  "addresses to change. Pass the address type if the user named one (home, work, mailing...). " +
@@ -94,13 +94,13 @@ public class AddressUpdateTools(
     public Task<object> ChooseAddressToUpdate(
         McpServer server,
         RequestContext<CallToolRequestParams> context,
-        [Description("The staffing resource's id, from choose_staffing_resource")] Guid staffingResourceId,
+        [Description("The staffing resource's id, from staffing_resource_choose")] Guid staffingResourceId,
         [Description("The address type the user named, e.g. 'home' or 'work'; leave out if they named none")] string addressType = null,
         CancellationToken cancellationToken = default) =>
         Run(server, context, _protection, input => ChooseAddressAsync(context.User, input, staffingResourceId, addressType, cancellationToken));
 
     [McpServerTool(Name = "complete_address", Title = "Complete an address", ReadOnly = true, OpenWorld = true)]
-    [Description("Step 1 of changing an address (editors only), once choose_staffing_resource has returned the " +
+    [Description("Step 1 of changing an address (editors only), once staffing_resource_choose has returned the " +
                  "person, and before choosing which address: completes the new address the user gave with " +
                  "the address service, as one line, e.g. '908 W Capital Way, Tacoma, WA 98401'. If several " +
                  "addresses match, the app asks the user to pick one. Returns the completed address (street, city, " +
@@ -113,7 +113,7 @@ public class AddressUpdateTools(
         CancellationToken cancellationToken = default) =>
         Run(server, context, _protection, input => CompleteAddressAsync(context.User, input, address, cancellationToken));
 
-    [McpServerTool(Name = "update_staffing_resource_address", Title = "Update a staffing resource's address",
+    [McpServerTool(Name = "staffing_resource_update_address", Title = "Update a staffing resource's address",
         ReadOnly = false, Destructive = true, Idempotent = true)]
     [Description("Step 3 of changing an address (editors only): changes one existing address of a staffing " +
                  "resource to the completed address. Checks it, then the app shows the user the current and the new " +
@@ -123,7 +123,7 @@ public class AddressUpdateTools(
         McpServer server,
         RequestContext<CallToolRequestParams> context,
         [Description("The staffing resource's id")] Guid staffingResourceId,
-        [Description("The id of the address to change, from choose_address_to_update")] Guid addressId,
+        [Description("The id of the address to change, from staffing_resource_choose_address")] Guid addressId,
         [Description("House number and street, from complete_address")] string address1,
         [Description("City, from complete_address")] string city,
         [Description("State: two-letter code, from complete_address")] string state,
@@ -201,7 +201,7 @@ public class AddressUpdateTools(
             addressType = chosen.TypeDisplayName,
             currentAddress = chosen.Text,
             next = "Nothing is changed yet. If complete_address has returned the completed address in this answer, " +
-                   "call update_staffing_resource_address now with this address id and that address; it asks the " +
+                   "call staffing_resource_update_address now with this address id and that address; it asks the " +
                    "user to confirm. Otherwise call complete_address with the new address the user gave first."
         };
     }
@@ -285,9 +285,9 @@ public class AddressUpdateTools(
             attribution = AddressController.Attribution,
             next = completed.Zipcode is null
                 ? "The address service has no ZIP code for it: ask the user for it before updating."
-                : "Nothing is changed yet. If choose_staffing_resource hasn't returned the person's id in this answer, " +
-                  "call it with the person's full name now. Then call choose_address_to_update, then " +
-                  "update_staffing_resource_address with this completed address; it asks the user to confirm."
+                : "Nothing is changed yet. If staffing_resource_choose hasn't returned the person's id in this answer, " +
+                  "call it with the person's full name now. Then call staffing_resource_choose_address, then " +
+                  "staffing_resource_update_address with this completed address; it asks the user to confirm."
         };
     }
 
@@ -351,7 +351,7 @@ public class AddressUpdateTools(
             {
                 updated = false,
                 message = "No address with that id was found. Nothing was changed. " +
-                          "Choose the address with choose_address_to_update, and go on with the id it returns."
+                          "Choose the address with staffing_resource_choose_address, and go on with the id it returns."
             };
         }
 
@@ -361,7 +361,7 @@ public class AddressUpdateTools(
             {
                 updated = false,
                 message = $"That address isn't one of {resource.Name}'s. Nothing was changed. " +
-                          "Choose the address again with choose_address_to_update."
+                          "Choose the address again with staffing_resource_choose_address."
             };
         }
 
@@ -437,7 +437,7 @@ public class AddressUpdateTools(
             {
                 updated = false,
                 message = "Someone else changed or deleted this address meanwhile. Nothing was changed. " +
-                          "Start again with choose_address_to_update."
+                          "Start again with staffing_resource_choose_address."
             };
         }
 

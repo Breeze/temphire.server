@@ -221,12 +221,13 @@ dotnet test
 ```
 
 `TempHire.Server.Tests` has about 390 tests, most against an in-memory SQLite database, so they run
-real SQL and need no SQL Server.  `FreeTextSearchTests` need Full-Text Search, so they run on SQL
+real SQL and need no SQL Server.  `StaffingResourceFullTextSearchTests` need Full-Text Search, so they run on SQL
 Server: the local default instance, or the one in the `TEMPHIRE_TEST_SQLSERVER` environment
 variable (a connection string without a database).  Each test class creates a database of its own
 with the migrations and the full-text indexes, and drops it afterwards; without such a server,
 those tests are skipped and say why.  The keyword search, the default, is tested on SQLite
-(`KeywordSearchTests`).
+(`StaffingResourceKeywordSearchTests`, and the tool itself with a stand-in search in
+`StaffingResourceFreeTextSearchToolTests`).
 
 | Tests | What they cover |
 |---|---|
@@ -245,8 +246,10 @@ those tests are skipped and say why.  The keyword search, the default, is tested
 | `AddressUpdateToolsTests` | Changing an address through the MCP tools, with an MCP client over HTTP and a stand-in for the user: which address, completing the new one (with the house number and ZIP code Photon lacks), and the save only after the user confirms, through the save interceptor; another resource's or company's address, a change that breaks the rules, a reader, and an answer the tool never asked for change nothing |
 | `PhoneNumberUpdateToolsTests` | Changing a phone number through the MCP tools, the same way: checking and formatting the new number with the phone number rules, which phone number (never asked for an invalid number), and the save only after the user confirms; an invalid number (not formatted into a valid one), another resource's or company's phone number, and a reader change nothing |
 | `ToolResultChangesTests` | What the tools of an answer saved, read from their results for the client to refresh and to keep with the answer, and only what a result reports under `changed` |
-| `FreeTextSearchTests` | Quinn's `search_free_text` with Full-Text Search, on SQL Server: a word in a summary or only in a job description (and which job), a whole question, other forms of a word, better matches first, nothing from another company, and that the result says it searched with Full-Text Search |
-| `KeywordSearchTests` | Quinn's `search_free_text` with Full-Text Search off, the default: the same questions with the keyword search, a summary and a job counting together, common words and `LIKE` wildcards finding nobody, how the text is cut into words, and that the result says it searched by keyword and may miss people |
+| `StaffingResourceFreeTextSearchToolTests` | Quinn's `staffing_resource_free_text_search` with a stand-in search: the text passed on trimmed and cut to 200 characters (none without a word in it), a person's score as their summary's plus their best job's, ties by name, the summary and only the jobs that matched, the limit, another company's people left out even if a search returned them, and that the result says how the search it was given searched |
+| `StaffingResourceFullTextSearchTests` | The search Program.cs registers with Full-Text Search on, on SQL Server: a word in a summary or only in a job description (and whose job), a whole question, other forms of a word, a better match scoring higher, and nothing from another company |
+| `StaffingResourceKeywordSearchTests` | The search Program.cs registers with Full-Text Search off, the default: the same questions, a point per word found, common words and `LIKE` wildcards finding nothing, and that it says matches may be missing |
+| `SearchWordsTests` | How a keyword search cuts a text into words: no common or one-letter words, simple endings cut off, at most eight |
 | `QuinnQuestionsTests` | The questions Quinn's answer waits on: only the user asked can answer, once, with one of the choices offered; a question whose answer stream ends is cancelled |
 | `QuinnAgentTests` | Quinn's answer stream over HTTP, with a scripted model and the real tool loop, MCP client and MCP server: a change confirmed after the first token expired is saved with the answer's token, each change is reported before the next question, Quinn is told the user's date, text after a tool call starts a new paragraph, a timeout is reported as an error, and an MCP endpoint that can't be reached isn't blamed on Ollama; and, with the real Claude client on scripted responses, what a stopped, failed or finished answer is charged |
 | `UserTimeZoneTests` | The user's date today, from the time zone the client sends: either side of midnight, daylight saving time, and the UTC date for a name that is missing, unknown or not an IANA name |
@@ -302,16 +305,19 @@ client ──POST /api/agent/chat──► AgentController ──► QuinnAgent 
   tools.  `AgentController` (`api/agent/info`, `api/agent/chat`) is the HTTP entry point.
 - **The MCP server** (`TempHire.Server/Mcp/`) uses the
   [MCP C# SDK](https://github.com/modelcontextprotocol/csharp-sdk) and is mapped at `/mcp` with
-  `RequireAuthorization()`.  Its tools in `StaffingTools` are read-only: search people by name,
+  `RequireAuthorization()`.  MCP has no groups of tools, so each tool's name starts with the entity
+  it works on (`staffing_resource_...`); another workspace's entity would get tools of its own, with
+  its own prefix.  The tools in `StaffingResourceTools` are read-only: search people by name,
   skill or location, one person's details, skills, rate statistics, counts by location, work
   history, and words in the free text (summaries and job descriptions: languages, degrees,
-  certifications).  That last one, `search_free_text`, takes the model's text ("speaks French")
-  and picks one of two searches (`Mcp/FreeTextSearch/`) from the configuration; see
-  [Full-Text Search (optional)](#full-text-search-optional).  By default, a ranked keyword search
-  (`KeywordSearch`): the text's words, without common ones and simple endings, each looked for with
+  certifications).  That last one, `staffing_resource_free_text_search`, takes the model's text ("speaks French")
+  and hands it to the `IStaffingResourceFreeTextSearch` it is given.  `Program.cs` registers one of
+  two (`TempHire.Server/FreeTextSearch/`) from the configuration, so the tool doesn't know which, and
+  its tests give it a stand-in; see [Full-Text Search (optional)](#full-text-search-optional).  By
+  default, a ranked keyword search (`StaffingResourceKeywordSearch`): the text's words, without common ones and simple endings, each looked for with
   `LIKE` in `StaffingResources.Summary` and `WorkExperienceItems.Description`, scoring a point per
   word found.  With Full-Text Search on, the text goes whole to `FREETEXTTABLE` over full-text
-  indexes on those columns (`FullTextSearch`), which matches the forms of each word ("speak" also
+  indexes on those columns (`StaffingResourceFullTextSearch`), which matches the forms of each word ("speak" also
   finds "speaks") and ranks the matches; SQL Server adds a change to the indexes in the background,
   so a summary saved a moment ago may not be found yet.  Either way the best matches come first,
   and the result says which search ran (`searchStrategy`, and a note for the model).  Quinn tells
@@ -357,7 +363,7 @@ work well with Claude, but not with the default small Ollama model: see
 [Ollama or Claude](#ollama-or-claude).
 
 **The person comes first.**  Whatever else the user said, Quinn starts with
-`choose_staffing_resource` and the name the user gave (`StaffingResourceChoiceTools`, shared with
+`staffing_resource_choose` and the name the user gave (`StaffingResourceChoiceTools`, shared with
 the phone number change).  Nobody of that name: Quinn says so and asks who they meant, without
 asking for the new address.  Several people (*Nancy*, and there are two): the pane shows them as
 radio buttons, with the city of each one's primary address to tell two of one name apart.  One
@@ -366,7 +372,7 @@ with Confirm and Cancel.  A full name that fits one person asks nothing.
 
 Then Quinn asks for the new address if the user hasn't given it, naming the person in full.  With
 the address, the system prompt has it make all the remaining tool calls in one answer, starting
-again with `choose_staffing_resource`: the conversation comes back without earlier answers' tool
+again with `staffing_resource_choose`: the conversation comes back without earlier answers' tool
 calls, so the ids they returned are gone by the next message.  The prompt asks for the full name
 there, but the model doesn't always pass it (it passed *Li* again, and the user had to pick the
 same person twice), so the server remembers whom the user picked or confirmed for a name
@@ -387,10 +393,10 @@ was found (the phone number tools do the same).
    and tries again.  This comes before the choice of address, as checking the new number does for
    phone numbers: an address that can't be completed, or a Photon that is down, ends the change
    before the user has picked anything.
-2. **Which address.**  `choose_address_to_update` takes the person and the address type, if the
+2. **Which address.**  `staffing_resource_choose_address` takes the person and the address type, if the
    user named one.  If they named none and the person has several addresses, or named one the
    person doesn't have, the chat pane shows the addresses as radio buttons, with OK and Cancel.
-3. **Check, confirm, save.**  `update_staffing_resource_address` checks the change, then the pane
+3. **Check, confirm, save.**  `staffing_resource_update_address` checks the change, then the pane
    shows whose address changes, the current address and the new one, with Confirm and Cancel.  Only
    Confirm saves it.
 
@@ -416,7 +422,7 @@ then.  Claude Code and other MCP clients that support elicitation ask the user i
 
 **What the update checks, whatever the model passes** (`AddressUpdateTools`):
 
-- **An editor.**  `McpAccessRules` leaves these tools (and `choose_staffing_resource`) out of the tool list for anyone else, so
+- **An editor.**  `McpAccessRules` leaves these tools (and `staffing_resource_choose`) out of the tool list for anyone else, so
   the model isn't offered them, and refuses their calls; the tools check the role again.
 - **The right company.**  The staffing resource and the address belong to the user's tenant: the
   query filter already sees to that, and the tools check the rows' tenant as well.
@@ -449,7 +455,7 @@ no update behind it, took the change back on the next question.
 An **editor** can also ask Quinn to change an existing phone number of a staffing resource
 (*Change Ann Lee's mobile number to 253.555.0147*), in three steps like the address's, with the
 same checks (`PhoneNumberUpdateTools`; what the two share is in `Mcp/EditingTools.cs`).  The
-person comes first here too, with `choose_staffing_resource`, before Quinn asks for the new
+person comes first here too, with `staffing_resource_choose`, before Quinn asks for the new
 number.  After that the order is the address's as well: the new number is checked before the choice
 of phone number.  One the rules refuse is no change at all, so the user isn't asked which phone
 number to change until the new one is valid.
@@ -460,12 +466,12 @@ number to change until the new one is valid.
    (`PhoneNumberFormatter`, the C# twin of the clients' `formatPhoneNumber`), or the rule's message,
    for Quinn to ask for a corrected number.  A number the rules refuse is never formatted into one
    they accept: `253-555.0147` mixes its separators and stays refused, although it has ten digits.
-2. **Which phone number.**  `choose_phone_number_to_update` takes the person, the new number and the
+2. **Which phone number.**  `staffing_resource_choose_phone_number` takes the person, the new number and the
    phone number type, if the user named one (*mobile*, *work phone*).  It checks the new number
    again first, and refuses an invalid one without asking, so a model that skips step 1 can't have
    the user pick for a number that will be refused.  If the user named no type and the person has
    several phone numbers, or named one the person doesn't have, the pane shows them as radio buttons.
-3. **Check, confirm, save.**  `update_staffing_resource_phone_number` checks the change - an
+3. **Check, confirm, save.**  `staffing_resource_update_phone_number` checks the change - an
    editor, the user's company, the person's phone number, only its number, the validation rules on
    the number as given - then formats it, so the pane shows the number as it will be saved, with
    Confirm and Cancel.  A number that is the stored one written another way is no change.  It is
@@ -498,10 +504,10 @@ how well it uses the tools.  Asked "Who has the Test skill?" (two people have it
 
 - **qwen3:4b-instruct on a laptop GPU with 4 GB** found them in about three of four tries.  The
   rest of the time it answered "I don't have information about a 'Test' skill" without looking, or
-  called `list_skills`, which only counts people per skill, and stopped there.  Even when it got
+  called `staffing_resource_list_skills`, which only counts people per skill, and stopped there.  Even when it got
   it right it tended to write "let me look that up" before calling a tool, and it often took two
   rounds of tools where one would do.  The system prompt's rules - call a tool first, use
-  `search_staffing_resources` to find people - took it from none of three tries to most, and that
+  `staffing_resource_search` to find people - took it from none of three tries to most, and that
   is about as far as wording gets a model this size.  Forcing a tool call isn't possible either:
   Ollama's API has no setting for it.
 - **Claude**, asked the same question, called the search tool straight away and named both people,
@@ -1197,7 +1203,7 @@ re-created**, losing its data.
 > or an idempotent SQL script run by the release pipeline.  And it never drops a database it cannot
 > migrate.  For a sample whose data is all seed data, both are fine.
 
-**The full-text indexes** for Quinn's `search_free_text` are not in a migration: they exist only
+**The full-text indexes** for Quinn's `staffing_resource_free_text_search` are not in a migration: they exist only
 with [Full-Text Search](#full-text-search-optional) on, and a migration runs once per database, so
 one that skipped them would never create them once the setting was turned on.  With the setting
 on, `FullTextIndexes` (`TempHire.Model/FullTextIndexes.cs`) creates whatever is missing at every
@@ -1275,7 +1281,7 @@ To move to another provider, swap the package in `TempHire.Model.csproj` and the
 `options.UseSqlServer(...)` calls in `Program.cs`. What else in the model is SQL Server-specific:
 `[Column(TypeName = "decimal(18,2)")]` on `Rate.Amount`, in `TempHireDbContext` the SQL of two
 [database constraints](#database-constraints), which has a SQLite version for the tests, and Quinn's
-`search_free_text` with Full-Text Search on (`FREETEXTTABLE`, and the indexes of
+`staffing_resource_free_text_search` with Full-Text Search on (`FREETEXTTABLE`, and the indexes of
 `FullTextIndexes`); the keyword search, the default, works on any provider.
 
 The migrations in `TempHire.Model/Migrations/` and `TempHire.Server/Migrations/` are generated for SQL Server; after switching
@@ -1283,7 +1289,7 @@ provider, delete them and add a new initial migration (see [The database schema]
 
 ### Full-Text Search (optional)
 
-Quinn's `search_free_text` finds people by what their summaries and past jobs say: languages,
+Quinn's `staffing_resource_free_text_search` finds people by what their summaries and past jobs say: languages,
 degrees, certifications.  How it searches depends on one setting:
 
 ```jsonc
@@ -1305,6 +1311,13 @@ degrees, certifications.  How it searches depends on one setting:
   for an existing database.  On an instance without Full-Text Search, the server stops at startup
   and says so.  The first time Quinn searches this way in a conversation, they tell the user that
   they used SQL Server's full-text search.
+
+The tool doesn't read the setting: `Program.cs` does, and registers the search it asks for
+(`StaffingResourceKeywordSearch` or `StaffingResourceFullTextSearch`, in
+`TempHire.Server/FreeTextSearch/`) as the tool's `IStaffingResourceFreeTextSearch`.  The setting
+says what the database can do, so it is meant for every entity's free-text search: a later
+workspace's entity gets an interface and two searches of its own, registered the same way, and can
+share `SearchWords`, the keyword searches' handling of words.
 
 Which instances have Full-Text Search: SQL Server Developer, Standard and Enterprise Editions, with
 the "Full-Text and Semantic Extractions for Search" feature checked in setup; **SQL Server 2025
@@ -1329,7 +1342,7 @@ dotnet run --project TempHire.Server -- --FreeTextSearch:UseFullTextSearch=true
 | `OAuth:SigningCertificate`, `OAuth:EncryptionCertificate` (`Path`, `Password`) | secret store or environment | OpenIddict's token keys, as PFX files.  **Required outside Development**, where the server won't start without them; in Development it uses development certificates in the current user's store instead.  Self-signed is fine; the signing key needs DigitalSignature, the encryption key KeyEncipherment (`Auth/OAuthCertificates.cs`) |
 | `OAuth:Origins` | `appsettings.json` (optional) | The server's public origins, which name the token audiences; defaults to the URLs it listens on.  Set it behind a proxy |
 | `AllowedClientOrigins` | `appsettings.json` | CORS allow-list for the client's dev server, and where the app's OAuth redirect URIs may point |
-| `FreeTextSearch:UseFullTextSearch` | `appsettings.json` | `false` (default): Quinn's `search_free_text` searches by keyword, on any SQL Server.  `true`: SQL Server Full-Text Search, on an instance that has it; see [Full-Text Search (optional)](#full-text-search-optional) |
+| `FreeTextSearch:UseFullTextSearch` | `appsettings.json` | `false` (default): Quinn's `staffing_resource_free_text_search` searches by keyword, on any SQL Server.  `true`: SQL Server Full-Text Search, on an instance that has it; see [Full-Text Search (optional)](#full-text-search-optional) |
 | `AddressSuggestions:BaseUrl` | `appsettings.json` | The Photon server for [address completion](#address-completion); komoot's public one by default |
 | `Agent:Provider` | `appsettings.json`, or user secrets via `Set-ClaudeApiKey.ps1` | `Ollama` (default) or `Claude` |
 | `Agent:Ollama:*`, `Agent:Claude:Model` | `appsettings.json` | Endpoint, model names, and Ollama's context window (`ContextLength`); see [Ollama or Claude](#ollama-or-claude) |
@@ -1371,7 +1384,8 @@ temphire.server/
 │   ├── Agent/                 # Quinn: persona, chat client factory, agent
 │   │   └── Usage/             # budgets: quota rules, usage table and its DbContext, store
 │   ├── Migrations/QuinnUsage/ # the usage table's migrations
-│   ├── Mcp/                   # MCP server tools: StaffingTools (read), AddressUpdateTools, PhoneNumberUpdateTools (editors); FreeTextSearch/ (search_free_text's keyword and full-text searches)
+│   ├── FreeTextSearch/        # staffing_resource_free_text_search's keyword and full-text searches; Program.cs registers one per FreeTextSearch:UseFullTextSearch
+│   ├── Mcp/                   # MCP server tools, named staffing_resource_...: StaffingResourceTools (read), AddressUpdateTools, PhoneNumberUpdateTools (editors)
 │   ├── PhoneNumbers/          # PhoneNumberFormatter: (206) 555-1234, for the save and Quinn
 │   ├── Persistence/
 │   │   ├── TempHirePersistenceManager.cs   # ← DomainModel/SaveInterceptor.cs
