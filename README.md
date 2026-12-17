@@ -1303,7 +1303,8 @@ degrees, certifications.  How it searches depends on one setting:
   ranks the matches by relevance.  The server creates the full-text catalog and indexes at startup,
   after the migrations, if they are missing (`FullTextIndexes`), so the setting can be turned on
   for an existing database.  On an instance without Full-Text Search, the server stops at startup
-  and says so.
+  and says so.  The first time Quinn searches this way in a conversation, they tell the user that
+  they used SQL Server's full-text search.
 
 Which instances have Full-Text Search: SQL Server Developer, Standard and Enterprise Editions, with
 the "Full-Text and Semantic Extractions for Search" feature checked in setup; **SQL Server 2025
