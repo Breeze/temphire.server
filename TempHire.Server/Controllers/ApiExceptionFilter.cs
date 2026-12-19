@@ -3,6 +3,7 @@ using Breeze.AspNetCore;
 using Breeze.Persistence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using TempHire.Model;
 
 namespace TempHire.Server.Controllers;
 
@@ -32,14 +33,14 @@ public sealed class ApiExceptionFilter(IHostEnvironment environment, ILogger<Api
 
     /// <summary>
     /// A save the user may not make answers 403: one by a user who is not an editor, or one that
-    /// touches another tenant's row (<c>TenantAccessException</c>).  Both are
-    /// <see cref="UnauthorizedAccessException"/>s.  One that SQL Server refuses because of a unique,
+    /// touches another tenant's row (<see cref="TenantAccessException"/>).  Both are
+    /// <see cref="NotPermittedException"/>s.  One that SQL Server refuses because of a unique,
     /// foreign key or check constraint answers 409.  Null leaves the status to Breeze: the
     /// exception's own for an <see cref="EntityErrorsException"/>, 400 for a save bundle that can't
     /// be read (<see cref="UnreadableSaveBundleException"/>), 500 for anything else.
     /// </summary>
     private static HttpStatusCode? StatusCodeFor(Exception exception) =>
-        exception.GetBaseException() is UnauthorizedAccessException
+        exception.GetBaseException() is NotPermittedException
             ? HttpStatusCode.Forbidden
             : DbExceptionMappers.SqlServer(exception);
 
@@ -49,7 +50,7 @@ public sealed class ApiExceptionFilter(IHostEnvironment environment, ILogger<Api
 
         // These say what is wrong with the request, in words meant for the client.
         if (context.Exception is EntityErrorsException or UnreadableSaveBundleException
-            || context.Exception.GetBaseException() is UnauthorizedAccessException)
+            || context.Exception.GetBaseException() is NotPermittedException)
         {
             return;
         }
