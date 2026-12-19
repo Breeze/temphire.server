@@ -286,7 +286,7 @@ C4 component and sequence diagrams: [Quinn's architecture](docs/QUINN-ARCHITECTU
 client ──POST /api/agent/chat──► AgentController ──► QuinnAgent ──► IChatClient (Ollama or Claude)
  (pane)  (access token)                                 │                  │ tool calls
                                                         └── MCP client ────┴──► /mcp (MCP server)
-                                                          (user's token)          StaffingTools ──► EF Core
+                                                          (user's token)          StaffingResourceTools ──► EF Core
                                                                                   editors only:
                                                                                   StaffingResourceChoiceTools,
                                                                                   AddressUpdateTools,
