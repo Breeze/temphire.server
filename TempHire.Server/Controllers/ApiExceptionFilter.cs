@@ -26,7 +26,7 @@ public sealed class ApiExceptionFilter(IHostEnvironment environment, ILogger<Api
     internal const string ServerErrorDetail = "An unexpected error occurred on the server.";
 
     /// <summary>What the client is told when the database refuses a save and no rule says why.</summary>
-    internal const string ConflictDetail = "The changes conflict with data that is already stored, so nothing was saved.";
+    internal const string ConflictDetail = "The changes conflict with the data in the database, so nothing was saved.";
 
     private static readonly GlobalExceptionFilter Breeze = new() { StatusCodeForException = StatusCodeFor };
 
