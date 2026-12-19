@@ -1098,7 +1098,7 @@ because the first one's response was lost.  The record gets the error "This reco
 ### Error responses
 
 `ApiExceptionFilter` turns exceptions into Breeze's error responses.  Messages written for the client,
-such as a broken rule's, are sent as they are.  Any other exception is logged, and outside
+such as a broken rule's or a `NotPermittedException`'s (403), are sent as they are.  Any other exception is logged, and outside
 development the response only says that something went wrong: the exception's own text can name
 tables, constraints and key values.  In development the response has the text and the stack trace.
 

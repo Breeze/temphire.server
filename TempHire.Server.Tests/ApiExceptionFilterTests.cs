@@ -49,6 +49,7 @@ public sealed class ApiExceptionFilterTests(SqlServerDatabase sqlServer) : IClas
     {
         { new EntityErrorsException("Required", [new EntityError { ErrorMessage = "Required" }]), 403 },
         { new EntityErrorsException("Required", []) { StatusCode = HttpStatusCode.Conflict }, 409 },
+        { new NotPermittedException("Required"), 403 },
         { new TenantAccessException("Required"), 403 },
     };
 
@@ -60,6 +61,19 @@ public sealed class ApiExceptionFilterTests(SqlServerDatabase sqlServer) : IClas
 
         Assert.Equal((status, "Required"), (error.Status, error.Detail));
         Assert.Empty(log);
+    }
+
+    /// <summary>.NET's own "access denied" names the file: a failure of the server, not a 403.</summary>
+    [Fact]
+    public void AFileTheServerMayNotOpenDoesNotShowItsPath()
+    {
+        var exception = new UnauthorizedAccessException(@"Access to the path 'C:\secret\keys.pfx' is denied.");
+
+        var (error, log) = Handle(exception, Environments.Production);
+
+        Assert.Equal((500, ApiExceptionFilter.ServerErrorDetail), (error.Status, error.Detail));
+        Assert.DoesNotContain("secret", error.ToString());
+        Assert.Equal((LogLevel.Error, exception), Assert.Single(log));
     }
 
     [Fact]

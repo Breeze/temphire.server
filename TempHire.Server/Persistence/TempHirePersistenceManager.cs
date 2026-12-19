@@ -153,7 +153,7 @@ public class TempHirePersistenceManager(
     {
         if (!TempHirePolicies.CanEdit(_principal))
         {
-            throw new UnauthorizedAccessException("Only editors can save changes. You have read-only access.");
+            throw new NotPermittedException("Only editors can save changes. You have read-only access.");
         }
     }
 

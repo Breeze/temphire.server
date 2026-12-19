@@ -304,6 +304,6 @@ public interface ICurrentTenant
 }
 
 /// <summary>Thrown for a write outside the current tenant.  The server answers it with 403.</summary>
-public class TenantAccessException(string message) : UnauthorizedAccessException(message)
+public class TenantAccessException(string message) : NotPermittedException(message)
 {
 }
