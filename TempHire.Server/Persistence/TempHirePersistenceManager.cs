@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using Breeze.Persistence;
 using Breeze.Persistence.EFCore;
@@ -339,7 +340,8 @@ public class TempHirePersistenceManager(
     /// and its writing.  Not another save through here, which waits its turn
     /// (<see cref="SaveAggregates.LockAsync"/>), but a script or another program might.  Its changes can be read now, so validating again finds the rule that is
     /// broken, and the user gets that rule's message on the entity it is about instead of the
-    /// database's.  If no rule is broken, the database's error stands.
+    /// database's.  If no rule is broken, an added entity may be stored already
+    /// (<see cref="ThrowIfAlreadyStoredAsync"/>); otherwise the database's error stands.
     /// </summary>
     protected override async Task SaveChangesCoreAsync(SaveWorkState saveWorkState, CancellationToken cancellationToken)
     {
@@ -351,7 +353,39 @@ public class TempHirePersistenceManager(
         catch (Exception e) when (e is not EntityErrorsException && (e as DbUpdateException ?? e.InnerException) is DbUpdateException)
         {
             await ValidateSaveAsync(saveWorkState.SaveMap, SaveAggregates.Of(saveWorkState.SaveMap, Context.Model), cancellationToken);
+            await ThrowIfAlreadyStoredAsync(saveWorkState.SaveMap, cancellationToken);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Reports each added entity whose key is already in the database as a conflict (409).  A client
+    /// that sends the same save twice gets here, such as one that never got the first one's response.
+    /// No rule catches it: to the rules, which see the data as it will be after the save, the entity
+    /// and the stored one are the same.
+    /// </summary>
+    private async Task ThrowIfAlreadyStoredAsync(Dictionary<Type, List<EntityInfo>> saveMap, CancellationToken cancellationToken)
+    {
+        const string message = "This record already exists.";
+        var errors = new List<EntityError>();
+        foreach (var entity in saveMap.Values.SelectMany(infos => infos).Where(i => i.EntityState == EntityState.Added).Select(i => i.Entity))
+        {
+            // Finds the row whichever tenant it belongs to: it ignores the query filters.
+            if (await Context.Entry(entity).GetDatabaseValuesAsync(cancellationToken) is not null)
+            {
+                errors.Add(new EntityError
+                {
+                    ErrorName = "DuplicateKeyError",
+                    EntityTypeName = entity.GetType().FullName,
+                    KeyValues = KeyValuesOf(entity),
+                    ErrorMessage = message
+                });
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new EntityErrorsException(message, errors) { StatusCode = HttpStatusCode.Conflict };
         }
     }
 

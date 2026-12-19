@@ -86,7 +86,11 @@ public class ResourceMgtController(TempHireDbContext dbContext, ValidationServic
     /// Nothing saved, also when the change set breaks a validation rule or includes a read-only type
     /// (Breeze's entity-errors problem, with each entity's errors), or touches another company's data.
     /// </response>
-    /// <response code="409">Someone else changed one of the entities since it was loaded.</response>
+    /// <response code="409">
+    /// Nothing saved: someone else changed one of the entities since it was loaded (Breeze's
+    /// concurrency-conflict problem), an added entity already exists, such as when the same save is
+    /// sent twice (the entity-errors problem), or a constraint of the database refused the save.
+    /// </response>
     [HttpPost]
     [Consumes("application/json")]
     [Authorize(Policy = TempHirePolicies.EditStaffingData)]

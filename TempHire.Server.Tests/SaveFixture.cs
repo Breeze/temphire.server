@@ -90,6 +90,12 @@ public sealed class SaveFixture : IDisposable
     public async Task<SaveResult> SaveAsync(JObject bundle, params IInterceptor[] interceptors)
     {
         using var db = NewContext(interceptors);
+        return await SaveAsync(db, bundle);
+    }
+
+    /// <summary>Saves a bundle as an editor would, to the database of <paramref name="db"/>.</summary>
+    public async Task<SaveResult> SaveAsync(TempHireDbContext db, JObject bundle)
+    {
         using var scope = _services.CreateScope();
         var editor = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.Name, "anna@harbor.test"), new Claim(ClaimTypes.Role, TempHireRoles.Editor)], "test"));

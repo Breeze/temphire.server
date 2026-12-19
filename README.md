@@ -234,6 +234,8 @@ those tests are skipped and say why.  The keyword search, the default, is tested
 | `SaveRulesTests` | Saves through the real save pipeline: lookups are read-only, another company's rows can't be changed, the validation rules hold against the database as it will be after the save (deleting the last address alone, two users together), errors name the property as the client knows it, and phone numbers are saved as `(206) 555-1234` whichever way they came |
 | `PhoneNumberFormatterTests` | The C# twin of the clients' `formatPhoneNumber`, with the same cases: every accepted format becomes `(206) 555-1234`, anything without ten digits is left alone |
 | `ConcurrencyTests` | Optimistic concurrency: which entities carry a version, how a save increments it, and that changing or deleting a row someone else changed is a conflict that writes nothing |
+| `DuplicateKeyTests` | Adding a record that is already stored, as when the same save is sent twice, is a conflict on that record that writes nothing, on SQLite and on SQL Server |
+| `ApiExceptionFilterTests` | The error responses: their status, messages written for the client sent as they are, and any other error's text logged and, outside development, not sent |
 | `SaveAggregatesTests` | Finding, locking and loading the aggregates a save concerns works for any aggregate, shown with a model of its own, and every child in TempHire's model names its root |
 | `ResourceLockTests` | Saves of one staffing resource take turns: a save locks the resources it concerns before it validates, in a fixed order |
 | `DatabaseConstraintTests` | The database's constraints: a save they refuse gets the rule's message, values that break a rule within a row are refused, and rows can trade values in one save |
@@ -1087,6 +1089,18 @@ The clients tell the user so, in plain words, rather than showing the database's
 else changed this data, so click Refresh to load the latest, then make the changes again and save.
 The lookups (states, address, phone number and rate types) have no version: they are read-only,
 and the server refuses any save that includes one.
+
+A save that adds a record that is already stored is a conflict (409) as well, but not a concurrency
+conflict: nobody changed the record.  It happens when the same save is sent twice, for example
+because the first one's response was lost.  The record gets the error "This record already exists."
+(`ThrowIfAlreadyStoredAsync`), and nothing is written.
+
+### Error responses
+
+`ApiExceptionFilter` turns exceptions into Breeze's error responses.  Messages written for the client,
+such as a broken rule's, are sent as they are.  Any other exception is logged, and outside
+development the response only says that something went wrong: the exception's own text can name
+tables, constraints and key values.  In development the response has the text and the stack trace.
 
 A concurrency check covers the rows in the save, and validation covers the rules that read rows
 outside it, as in the example above.  Neither is enough for two saves that run at exactly the same
