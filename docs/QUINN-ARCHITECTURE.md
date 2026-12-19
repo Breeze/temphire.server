@@ -276,7 +276,7 @@ sequenceDiagram
   Q->>W: tools/call
   Note over W: One home address: no question.<br/>None named, or several: the user picks, as below
   W-->>Q: The address id
-  L-->>Q: update_staffing_<br/>resource_address
+  L-->>Q: staffing_resource_<br/>update_address
   Q->>W: tools/call
   W->>W: Editor? Tenant?<br/>The person's address?<br/>Validation rules?
   W-->>Q: Input required: confirm,<br/>with a protected request state
