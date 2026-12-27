@@ -969,7 +969,7 @@ whatever the sign-in.  What a provider adds:
 
 ## Validation
 
-> Validation uses [IdeaBlade Validation](https://github.com/Breeze/ideablade-validation) 0.4.1,
+> Validation uses [IdeaBlade Validation](https://github.com/Breeze/ideablade-validation) 0.4.1 ([docs](https://breeze.github.io/ideablade-validation/)),
 > the [`IdeaBlade.Validation`](https://www.nuget.org/packages/IdeaBlade.Validation) package on
 > NuGet.  As with any 0.x version, its API may still change between minor versions.
 >
